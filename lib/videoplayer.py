@@ -1,3 +1,4 @@
+import re
 import subprocess
 import threading
 import time
@@ -60,6 +61,23 @@ class RWLock:
         finally:
             self.release_write()
 
+NETWORK_SCHEMES = ("rtsp", "rtsps", "http", "https")
+
+def normalize_stream_src(src: str) -> str:
+    """
+    Cleans up a stream source string. A bare host/IP (e.g. '192.168.1.68:554/stream')
+    is treated as an RTSP address.
+    """
+    src = (src or "").strip()
+    if src and not src.startswith("camera:") and "://" not in src:
+        src = "rtsp://" + src
+    return src
+
+def redact_url(text: str) -> str:
+    """Hides credentials in any URL inside text ('rtsp://user:pass@host' -> 'rtsp://***@host').
+    Matches up to the last '@' before the host, so passwords containing '@' are hidden completely."""
+    return re.sub(r"(\w+://)[^/\s]*@", r"\1***@", text or "")
+
 class StreamState:
     IDLE = "idle"
     STARTING = "starting"
@@ -78,25 +96,28 @@ class VideoSource:
         self.fps = fps
 
     def build_ffmpeg_command(self, src: str) -> list[str]:
-        src = (src or "").strip()
+        src = normalize_stream_src(src)
+        scheme = src.split("://", 1)[0].lower() if "://" in src else ""
 
-        # Default: RTSP/IP camera
-        if src.upper().startswith("RTSP://"):
+        # Network/IP camera: RTSP (most IP cameras) or HTTP MJPEG (e.g. phone camera apps)
+        if scheme in NETWORK_SCHEMES:
+            log_info(f"Using network camera: {redact_url(src)}")
+            input_opts = ["-rtsp_transport", "tcp"] if scheme.startswith("rtsp") else []
             return [
                 "ffmpeg",
 
                 # Hardware acceleration
                 # "-hwaccel", "auto",
 
-                # Low-latency RTSP settings
-                "-rtsp_transport", "tcp",
+                # Low-latency network settings
+                *input_opts,
                 "-fflags", "nobuffer+discardcorrupt",
                 "-flags", "low_delay",
-                "-avioflags", "direct",
 
-                # Must be BEFORE -i
-                "-probesize", "32",
-                "-analyzeduration", "0",
+                # Must be BEFORE -i. Small but not tiny probe: IP cameras (H.264/H.265)
+                # need a few packets before ffmpeg knows the frame size
+                "-probesize", "500000",
+                "-analyzeduration", "1000000",
                 "-thread_queue_size", "512",
 
                 "-i", src,
@@ -117,7 +138,7 @@ class VideoSource:
                 "-loglevel", "error",
                 "pipe:1",
             ]
-        
+
         # Camera device (starts with 'camera:')
         if src.startswith("camera:"):
             device_name = src.split(":", 1)[1].strip()
@@ -235,7 +256,7 @@ class VideoPlayer:
         - stream_src: url to RTSP video stream or 'camera:<device_name>'
         """
 
-        log_info(f"Starting FFmpeg stream from {stream_src}")
+        log_info(f"Starting FFmpeg stream from {redact_url(stream_src)}")
 
         if self.stream_state in (StreamState.STARTING, StreamState.RUNNING, StreamState.STOPPING):
             log_info(f"Stream already active (state={self.stream_state}); start ignored")
@@ -253,11 +274,29 @@ class VideoPlayer:
 
         self.end_event = threading.Event()
         self.last_error = None
+        self.frame_id = 0
         self.stream_state = StreamState.STARTING
         self.streamThread = threading.Thread(target=self._handleFFmpegStream, args=(ffmpeg_command,), daemon=True)
         self.streamThread.start()
         log_info(f"Stream thread started. Thread alive: {self.streamThread.is_alive()}")
     
+    def wait_until_ready(self, timeout: float = 10.0) -> tuple[bool, str | None]:
+        """
+        Blocks until the first frame arrives or the stream fails.
+
+        Returns
+        - (True, None) once frames are flowing, otherwise (False, error message)
+        """
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if self.frame_id > 0:
+                return True, None
+            if self.stream_state in (StreamState.FAILED, StreamState.IDLE):
+                time.sleep(0.2)  # Let the stderr reader catch ffmpeg's last words
+                return False, self._friendly_error(self.last_error or "Could not open video source")
+            time.sleep(0.05)
+        return False, self._friendly_error(self.last_error or f"No video received after {timeout:.0f}s")
+
     def end_stream(self) -> None:
         """Ends ffmpeg video stream"""
 
@@ -333,6 +372,23 @@ class VideoPlayer:
 
     # -------- Internal Methods ---------
 
+    @staticmethod
+    def _friendly_error(message: str) -> str:
+        if "401" in message:
+            return f"Camera rejected the login - check username/password. ({message})"
+        if "404" in message:
+            return f"Camera stream path not found - check the URL path. ({message})"
+        return message
+
+    def _drain_stderr(self, pipe) -> None:
+        """Reads ffmpeg's stderr, logging it and keeping the latest line as last_error"""
+        for raw in iter(pipe.readline, b""):
+            line = redact_url(raw.decode(errors="replace").strip())
+            if line:
+                self.last_error = line
+                log_info(f"FFmpeg: {line}")
+        pipe.close()
+
     def _handleFFmpegStream(self, ffmpeg_command: list) -> None:
         """
         Thread to open ffmpeg subprocess and processes the frame to bytes
@@ -349,10 +405,11 @@ class VideoPlayer:
             ffmpeg_process = subprocess.Popen(
                 ffmpeg_command,
                 stdout=subprocess.PIPE,
-                stderr=sys.stderr,
+                stderr=subprocess.PIPE,
                 bufsize=0  # Unbuffered
             )
             log_info("FFmpeg process started")
+            threading.Thread(target=self._drain_stderr, args=(ffmpeg_process.stderr,), daemon=True).start()
 
             # Keep a handle so we can stop it from other methods
             self.ffmpeg_process = ffmpeg_process

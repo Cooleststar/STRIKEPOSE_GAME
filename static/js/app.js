@@ -26,6 +26,10 @@ document.addEventListener("DOMContentLoaded", () => {
     // Track streaming state
     let isStreaming = false;
 
+    // Photo strip tracking
+    let trackedPhotoCount = 0;
+    const photoStrip = document.getElementById("photo-strip");
+
     function showToast(msg, type = "info") {
         toast.textContent = msg;
         toast.className = `toast show is-${type}`;
@@ -109,6 +113,14 @@ document.addEventListener("DOMContentLoaded", () => {
             flashIncorrect.classList.add("active");
             setTimeout(() => flashIncorrect.classList.remove("active"), 400);
         }
+        // Add new photos to strip
+        if (typeof data.photo_count === "number" && data.photo_count > trackedPhotoCount) {
+            for (let i = trackedPhotoCount; i < data.photo_count; i++) {
+                addPhotoToStrip(i);
+            }
+            trackedPhotoCount = data.photo_count;
+        }
+
         // Toggle game buttons
         if (state === "playing" || state === "game_over") {
             startGameBtn.style.display = "none";
@@ -120,47 +132,118 @@ document.addEventListener("DOMContentLoaded", () => {
 
     }
 
+    function addPhotoToStrip(index) {
+        const img = document.createElement("img");
+        img.src = "/api/photo/" + index;
+        photoStrip.appendChild(img);
+        img.onload = () => {
+            while (photoStrip.scrollWidth > photoStrip.clientWidth && photoStrip.firstChild) {
+                photoStrip.removeChild(photoStrip.firstChild);
+            }
+        };
+    }
+
     // Poll every 200ms
     setInterval(pollGameState, 200);
 
     // ---- Camera & game controls ----
 
-    fetch('/api/listCameras')
+    const networkOption = document.getElementById("network-option");
+    const networkGroup = document.getElementById("network-camera-group");
+    const camUrl = document.getElementById("camera-url");
+
+    // Dropdown: IP cameras (from server config) first, then local webcams, then "Custom RTSP..."
+    // Option values: "ip:<id>", "camera:<device>", "custom"
+    let savedSelection = null;
+    try {
+        savedSelection = localStorage.getItem("cameraSelection");
+        camUrl.value = localStorage.getItem("cameraCustomUrl") || "";
+    } catch (e) {}
+
+    // Short label for the "Camera in use" line: device name, or just the host/IP of a network stream
+    function streamDisplayName(src) {
+        if (src.startsWith("camera:")) return src.substring(7);
+        const m = src.match(/^\w+:\/\/(?:.*@)?([^\/:?#]+)/);
+        return m ? m[1] : src;
+    }
+
+    function addOption(value, text) {
+        const opt = document.createElement("option");
+        opt.value = value;
+        opt.textContent = text;
+        camSelect.insertBefore(opt, networkOption);
+    }
+
+    function restoreSelection(defaultValue) {
+        const wanted = savedSelection || defaultValue;
+        const exists = Array.from(camSelect.options).some(o => o.value === wanted);
+        camSelect.value = exists ? wanted : defaultValue;
+        updateNetworkFields();
+    }
+
+    fetch('/api/camera_config')
         .then(res => res.json())
-        .then(cameras => {
-            cameras.forEach(cam => {
-                const opt = document.createElement("option");
-                opt.value = "camera:" + cam;
-                opt.textContent = cam;
-                camSelect.appendChild(opt);
-            });
+        .then(cfg => {
+            cfg.cameras.forEach(c => addOption("ip:" + c.id, c.label));
+            return "ip:" + cfg.default;
         })
-        .catch(e => console.error("Error fetching cameras", e));
+        .catch(e => { console.error("Error fetching camera config", e); return "custom"; })
+        .then(defaultValue =>
+            fetch('/api/listCameras')
+                .then(res => res.json())
+                .then(devices => devices.forEach(d => addOption("camera:" + d, d)))
+                .catch(e => console.error("Error fetching cameras", e))
+                .then(() => restoreSelection(defaultValue))
+        );
+
+    function updateNetworkFields() {
+        const show = !isStreaming && camSelect.value === "custom";
+        networkGroup.style.display = show ? "flex" : "none";
+    }
+    camSelect.addEventListener("change", () => {
+        try { localStorage.setItem("cameraSelection", camSelect.value); } catch (e) {}
+        updateNetworkFields();
+    });
+    camUrl.addEventListener("input", () => {
+        try { localStorage.setItem("cameraCustomUrl", camUrl.value.trim()); } catch (e) {}
+    });
 
     startStreamBtn.addEventListener("click", () => {
         if (!isStreaming) {
             // START CAMERA
-            const val = camSelect.value;
+            let val = camSelect.value;
             if (!val) return showToast("Select a camera first", "error");
 
+            let displayName = camSelect.options[camSelect.selectedIndex].text;
+            let body;
+            if (val.startsWith("ip:")) {
+                body = { camera_id: val.slice(3) };
+            } else if (val === "custom") {
+                const url = camUrl.value.trim();
+                if (!url) return showToast("Enter the RTSP URL", "error");
+                body = { stream_src: url };
+                displayName = streamDisplayName(url);
+            } else {
+                body = { stream_src: val };
+            }
+
             startStreamBtn.disabled = true;
-            showToast("Starting camera...", "info");
+            showToast(val.startsWith("camera:") ? "Starting camera..." : "Connecting to network camera...", "info");
 
             fetch('/api/start_stream', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ stream_src: val })
+                body: JSON.stringify(body)
             }).then(res => res.json()).then(data => {
                 if (data.stream) {
                     showToast("Camera started", "success");
                     const img = document.getElementById("video-feed");
                     img.src = "/api/vidFeed?" + new Date().getTime();
 
-                    // Get the display name (text of selected option)
-                    const selectedText = camSelect.options[camSelect.selectedIndex].text;
-                    setStreamingUI(selectedText);
+                    setStreamingUI(displayName);
+                    updateNetworkFields();
                 } else {
-                    showToast(data.message, "error");
+                    showToast(data.message || "Could not start camera", "error");
                     startStreamBtn.disabled = false;
                 }
             }).catch(() => {
@@ -179,6 +262,7 @@ document.addEventListener("DOMContentLoaded", () => {
                         showToast("Camera stopped", "success");
                         document.getElementById("video-feed").src = "";
                         setIdleUI();
+                        updateNetworkFields();
                     } else {
                         showToast(data.message, "error");
                         startStreamBtn.disabled = false;
@@ -196,9 +280,7 @@ fetch('/api/stream_status')
     .then(data => {
         if (data.is_streaming && data.stream_src) {
             // Extract camera name from "camera:DEVICE_NAME"
-            const camName = data.stream_src.startsWith("camera:")
-                ? data.stream_src.substring(7)
-                : data.stream_src;
+            const camName = streamDisplayName(data.stream_src);
             setStreamingUI(camName);
 
             const img = document.getElementById("video-feed");
@@ -211,8 +293,11 @@ fetch('/api/stream_status')
         fetch('/api/start_game', { method: 'POST' })
             .then(res => res.json())
             .then(data => {
-                if (data.ok) showToast("Game started!", "success");
-                else showToast(data.message, "error");
+                if (data.ok) {
+                    showToast("Game started!", "success");
+                    trackedPhotoCount = 0;
+                    photoStrip.innerHTML = "";
+                } else showToast(data.message, "error");
             }).catch(() => showToast("Error connecting to server", "error"));
     });
 
@@ -220,7 +305,11 @@ fetch('/api/stream_status')
         fetch('/api/reset_game', { method: 'POST' })
             .then(res => res.json())
             .then(data => {
-                if (data.ok) showToast("Game reset.", "info");
+                if (data.ok) {
+                    showToast("Game reset.", "info");
+                    trackedPhotoCount = 0;
+                    photoStrip.innerHTML = "";
+                }
             }).catch(() => showToast("Error connecting to server", "error"));
     });
 });

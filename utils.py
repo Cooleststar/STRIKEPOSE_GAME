@@ -194,6 +194,34 @@ def extract_landmarks(results):
     return coordinates
 
 
+def normalize_landmarks(landmark_coordinates):
+    """
+    Converts landmark coordinates (as returned by 'extract_landmarks') into body-relative coordinates:
+    centred on the midpoint of the hips and scaled by torso length (shoulder midpoint to hip midpoint).
+    This makes the features independent of where the player stands and how far away the camera is.
+    Used by the v2 model (see train_model/train_model_v2.py).
+
+    Args:
+        landmark_coordinates (numpy.ndarray): An array of shape (12, 2) with landmark x,y coordinates.
+
+    Returns:
+        numpy.ndarray: An array of shape (12, 2). All zeros stay all zeros (no person detected).
+    """
+    if not landmark_coordinates.any():
+        return np.zeros_like(landmark_coordinates)
+
+    # Landmark order: shoulders 0-1, elbows 2-3, wrists 4-5, hips 6-7, knees 8-9, ankles 10-11
+    hip_center = (landmark_coordinates[6] + landmark_coordinates[7]) / 2
+    shoulder_center = (landmark_coordinates[0] + landmark_coordinates[1]) / 2
+    scale = np.linalg.norm(shoulder_center - hip_center)
+
+    # Fallback if shoulders and hips overlap (e.g. partial detection): use the body's extent
+    if scale < 1e-6:
+        scale = max(np.ptp(landmark_coordinates[:, 0]), np.ptp(landmark_coordinates[:, 1]), 1e-6)
+
+    return (landmark_coordinates - hip_center) / scale
+
+
 # This function for assigning labels to predicted poses was eventually replaced with the function 'predict_pose' to accomodate for prediction limitations.
 # So, it's not used within play.py but I wanted to keep this to show the project's development progress ;)
 def predict_pose_v1(landmark_coordinates, label_mapping, model):
@@ -237,7 +265,7 @@ def predict_pose_v1(landmark_coordinates, label_mapping, model):
     return predicted_label
 
 
-def predict_pose_v2(landmark_coordinates, label_mapping, model):
+def predict_pose_v2(landmark_coordinates, label_mapping, model, feature_fn=None):
     """
     Predicts a pose label based on given landmark coordinates and a trained model.
 
@@ -248,10 +276,15 @@ def predict_pose_v2(landmark_coordinates, label_mapping, model):
         landmark_coordinates (numpy.ndarray): An array of shape (12, 2) containing pose landmark x,y coordinates obtained from the 'extract_landmarks' function.
         label_mapping (Dict[str, int]): A dictionary mapping pose labels to integer codes.
         model (Any): A trained model for predicting poses based on landmark coordinates.
+        feature_fn (Callable, optional): Preprocessing applied before prediction, e.g. 'normalize_landmarks'
+            for the v2 model. None (default) feeds the raw coordinates, as the original model expects.
 
     Returns:
         str: The predicted pose label, possibly reassigned to 'Pose' for low-confidence predictions.
     """
+    if feature_fn is not None:
+        landmark_coordinates = feature_fn(landmark_coordinates)
+
     # Flatten landmark coordinates array to match model input shape
     landmark_coordinates_flattened = landmark_coordinates.reshape(1, -1)
 

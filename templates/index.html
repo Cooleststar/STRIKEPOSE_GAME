@@ -11,6 +11,7 @@
     <div id="top-logos">
         <img src="/static/images/fusionlogo.png" alt="Fusion Logo">
         <img src="/static/images/11logo.png" alt="11 Logo">
+        <div id="photo-strip"></div>
     </div>
     <div class="main-container">
         <div id="video-section">
@@ -48,8 +49,14 @@
             <div id="camera-select-group" class="control-group">
                 <label for="camera-select">Camera Source:</label>
                 <select id="camera-select">
-                    <option value="">-- Select Camera --</option>
+                    <option value="custom" id="network-option">Custom RTSP...</option>
                 </select>
+            </div>
+
+            <!-- Network camera fields (visible when "Network / IP camera" is selected) -->
+            <div id="network-camera-group" class="control-group" style="display: none;">
+                <label for="camera-url">RTSP URL:</label>
+                <input type="text" id="camera-url" placeholder="rtsp://user:pass@192.168.1.x" spellcheck="false">
             </div>
 
             <!-- Camera info (visible when streaming) -->

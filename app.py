@@ -2,9 +2,10 @@ import os
 import json
 from flask import Flask, Response, render_template, request, jsonify
 from flask_cors import CORS
-from lib.videoplayer import VideoPlayer
+from lib.videoplayer import VideoPlayer, redact_url
 from lib.utils import list_camera_devices, init_logger, log_info
 from engine import PoseGameEngine
+import camera_config
 
 app = Flask(__name__)
 CORS(app)
@@ -40,14 +41,37 @@ def video_feed():
 def game_state():
     return jsonify(game_engine.get_game_state())
 
+@app.route("/api/photo/<int:index>")
+def get_photo(index):
+    jpeg_bytes = game_engine.get_photo(index)
+    if jpeg_bytes is None:
+        return "", 404
+    return Response(jpeg_bytes, mimetype="image/jpeg")
+
 @app.route("/api/start_stream", methods=["POST"])
 def start_stream():
     payload = request.get_json(silent=True) or {}
-    stream_src = payload.get("stream_src")
+    camera_id = payload.get("camera_id")
+    if camera_id is not None:
+        # Preset IP camera: the URL (with credentials) is built here from camera_config
+        if str(camera_id) not in [str(s) for s in camera_config.CAMERA_IP_SUFFIXES]:
+            return jsonify({"stream": False, "message": "Unknown camera."})
+        stream_src = camera_config.build_rtsp_url(camera_id)
+    else:
+        stream_src = payload.get("stream_src")
     if videoplayer.is_started():
         return jsonify({"stream": False, "message": "Stream already started!"})
+    if not (stream_src or "").strip():
+        return jsonify({"stream": False, "message": "No camera source given."})
     videoplayer.start_stream(stream_src)
-    return jsonify({"stream": True, "message": "Starting stream..."})
+
+    # Wait for the first frame so connection errors (bad IP, wrong password...) reach the UI
+    ready, error = videoplayer.wait_until_ready(timeout=10)
+    if not ready:
+        videoplayer.end_stream()
+        log_info(f"Stream failed to start: {error}")
+        return jsonify({"stream": False, "message": error})
+    return jsonify({"stream": True, "message": "Stream started."})
 
 @app.route("/api/stop_stream", methods=["POST"])
 def stop_stream():
@@ -73,7 +97,7 @@ def reset_game():
 def stream_status():
     return jsonify({
         "is_streaming": videoplayer.is_started(),
-        "stream_src": videoplayer._current_stream_src or ""
+        "stream_src": redact_url(videoplayer._current_stream_src or "")
     })
 
 @app.route("/api/submit_settings", methods=["POST"])
@@ -108,6 +132,10 @@ def submit_settings():
     except Exception as e:
         log_info(f"Failed to update settings: {e}")
         return jsonify({"message": "Failed to update settings"}), 500
+
+@app.route("/api/camera_config")
+def camera_config_route():
+    return jsonify(camera_config.public_config())
 
 @app.route("/api/listCameras", methods=["GET"])
 def list_cameras():

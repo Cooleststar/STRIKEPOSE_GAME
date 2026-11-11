@@ -169,3 +169,5 @@ train_model/training_data/
 .vscode/
 .idea/
 *.logs
+# New pose recordings (contain photos of people) - keep them off GitHub
+new_data/
