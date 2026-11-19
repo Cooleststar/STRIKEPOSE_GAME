@@ -10,22 +10,32 @@ from utils import (
 )
 from player_tracker import PlayerTracker
 
-# Pose classifier
-# v2: trained on body-relative landmarks (train_model/train_model_v2.py), so it works wherever the
-#     player stands in the frame. Set USE_V2_MODEL = False to go back to the original model.
-USE_V2_MODEL = True
-MODEL_V1_PATH = "./model/model_strike_a_pose.h5"
-MODEL_V2_PATH = "./model/model_strike_a_pose_v2.h5"
+# Pose classifier. Change MODEL_VERSION to switch models (and back):
+#   1: the original model (raw landmark positions)
+#   2: body-relative landmarks (train_model/train_model_v2.py), works wherever the player stands
+#   3: v2 + T-Pose (train_model/train_model_v3.py)
+MODEL_VERSION = 3
+MODELS = {
+    1: "./model/model_strike_a_pose.h5",
+    2: "./model/model_strike_a_pose_v2.h5",
+    3: "./model/model_strike_a_pose_v3.h5",
+}
+# Pose name per model output (order = the training folders, alphabetical)
+LABEL_MAP_V2 = {"67": 0, "X": 1, "Hide": 2, "Pose": 3, "Squat": 4, "Stand": 5}
+LABEL_MAP_V3 = {**LABEL_MAP_V2, "T-Pose": 6}
+
+# Poses the model knows but that are never asked for as a target.
+# "Pose" is the model's "none of the others" answer: it stops wrong poses from being matched to a target.
+NON_TARGET_POSES = {"Pose"}
 
 class PoseGameEngine:
     def __init__(self, videoplayer):
         self.videoplayer = videoplayer
         # Detects everyone in view but follows only the main player (see player_tracker.py)
         self.player_tracker = PlayerTracker()
-        self.label_map = {"67": 0, "X": 1, "Hide": 2, "Pose": 3, "Squat": 4, "Stand": 5}
-        self.poses = list(self.label_map.keys())
-        self.selected_poses = list(self.label_map.keys())
-        self.load_classifier(USE_V2_MODEL)
+        self.load_classifier(MODEL_VERSION)  # sets self.label_map
+        self.poses = [p for p in self.label_map if p not in NON_TARGET_POSES]  # targets shown in settings
+        self.selected_poses = list(self.poses)
 
         # Game State
         self.is_playing = False
@@ -44,16 +54,21 @@ class PoseGameEngine:
         self.captured_photos = []
 
         # Visualization settings
-        self.show_landmarks = False
+        self.show_landmarks = True
         self.show_bbox = True
 
-    def load_classifier(self, use_v2):
-        """Loads the pose classifier and the preprocessing it was trained with, then sanity-checks it."""
-        if use_v2:
-            model_path, self.feature_fn = MODEL_V2_PATH, normalize_landmarks
-        else:
-            model_path, self.feature_fn = MODEL_V1_PATH, None
+        # Off: no leaderboard on screen, no name entry, and scores are not saved to it
+        self.leaderboard_enabled = True
+
+    def load_classifier(self, version):
+        """Loads the pose classifier, its pose names and the preprocessing it was trained with, then sanity-checks it."""
+        model_path = MODELS[version]
+        self.feature_fn = None if version == 1 else normalize_landmarks
+        self.label_map = LABEL_MAP_V3 if version == 3 else LABEL_MAP_V2
         self.classifier = load_model(model_path)
+        outputs = self.classifier.output_shape[-1]
+        if outputs != len(self.label_map):
+            raise RuntimeError(f"{model_path} has {outputs} outputs but {len(self.label_map)} pose names")
 
         # Fail at startup (not mid-game) if model and preprocessing don't fit together.
         # Also warms up the model so the first round doesn't stutter.
@@ -70,7 +85,8 @@ class PoseGameEngine:
         self.countdown_total = countdown
 
     def update_poses(self, selected_poses):
-        self.selected_poses = selected_poses if selected_poses else list(self.label_map.keys())
+        selected_poses = [p for p in (selected_poses or []) if p in self.poses]
+        self.selected_poses = selected_poses if selected_poses else list(self.poses)
 
     def update_visual_settings(self, show_landmarks, show_bbox):
         self.show_landmarks = show_landmarks
@@ -116,6 +132,7 @@ class PoseGameEngine:
             "correct_pose": self.correct_pose,
             "incorrect_pose": self.incorrect_pose,
             "photo_count": len(self.captured_photos),
+            "leaderboard_enabled": self.leaderboard_enabled,
         }
 
     def get_photo(self, index):
@@ -164,8 +181,9 @@ class PoseGameEngine:
                         self.current_pose = self.next_pose
                         self.rounds_left -= 1
 
-                        while self.next_pose == self.current_pose:
-                            self.next_pose = random.choice(self.selected_poses)
+                        # Never the same pose twice in a row (unless only one pose is selected)
+                        choices = [p for p in self.selected_poses if p != self.current_pose] or self.selected_poses
+                        self.next_pose = random.choice(choices)
 
                         landmark_coords = extract_landmarks(results)
                         predicted_pose = predict_pose_v2(landmark_coords, self.label_map, self.classifier, self.feature_fn)
@@ -176,7 +194,8 @@ class PoseGameEngine:
                         else:
                             self.incorrect_pose = True
 
-                        if self.current_pose == "Pose" and predicted_pose == self.current_pose:
+                        # Photo for the end screen on every correct round (Hide = nobody in view, so skipped)
+                        if predicted_pose == self.current_pose and self.current_pose != "Hide":
                             photo_bgr = cv2.flip(cv2.cvtColor(frame, cv2.COLOR_RGB2BGR), 1)
                             _, photo_buf = cv2.imencode(".jpg", photo_bgr, [cv2.IMWRITE_JPEG_QUALITY, 80])
                             self.captured_photos.append(base64.b64encode(photo_buf).decode("utf-8"))

@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>STRIKE A POSE!</title>
+    <link rel="icon" href="/static/images/favicon.png">
+    <link rel="stylesheet" href="/static/css/ui.css">
+</head>
+<body class="game-page{% if not leaderboard_enabled %} lb-off{% endif %}">
+    <!-- The live feed fills the window; everything else floats on top of it -->
+    <img id="video-feed" alt="Live camera feed">
+    <div id="dim" class="screen-overlay dim active"></div>
+    <div id="flash-correct" class="screen-overlay flash flash-correct"></div>
+    <div id="flash-incorrect" class="screen-overlay flash flash-incorrect"></div>
+    <div id="spinner" class="spinner" role="status" aria-label="Connecting to camera"></div>
+
+    <!-- Top centre: small overlays while playing, so the player stays visible -->
+    <div class="hud" aria-live="polite">
+        <div id="hud-countdown" class="hud-row" hidden>
+            <span id="hud-ready-name"></span>
+            <span id="hud-count" class="hud-pose"></span>
+        </div>
+        <div id="hud-playing" class="hud-row" hidden>
+            <span id="hud-rounds"></span>
+            <span id="hud-pose" class="hud-pose"></span>
+            <span id="hud-points" class="hud-points"></span>
+        </div>
+    </div>
+
+    <!-- Centre cards: waiting -> naming -> (countdown, playing) -> finished -->
+    <section id="card-waiting" class="card">
+        <h1 class="card-title">STRIKE A POSE!</h1>
+        <p class="card-hint">Copy each pose on screen before the timer runs out.</p>
+        <button id="start-btn" class="btn btn-primary btn-huge">Start</button>
+        <div id="lb-waiting"></div>
+    </section>
+
+    <section id="card-naming" class="card" hidden>
+        <h2 class="card-title">Enter your name</h2>
+        <input id="name-input" class="name-input" type="text" maxlength="20"
+               autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"
+               aria-label="Your name" aria-describedby="name-msg">
+        <div id="name-msg" class="name-msg" aria-live="polite"></div>
+        <div class="card-actions">
+            <button id="name-back-btn" class="btn btn-large">Back</button>
+            <button id="begin-btn" class="btn btn-primary btn-large" disabled>Begin</button>
+        </div>
+    </section>
+
+    <section id="card-results" class="card" hidden>
+        <div id="res-name" class="res-name"></div>
+        <div class="res-score-label">Score</div>
+        <div id="res-score" class="res-score"></div>
+        <div id="res-rank" class="res-rank"></div>
+        <div id="res-best" class="res-best"></div>
+        <div id="lb-results"></div>
+        <div class="card-actions">
+            <button id="play-btn" class="btn btn-large">Play</button>
+            <button id="retry-btn" class="btn btn-primary btn-large">Retry</button>
+        </div>
+    </section>
+
+    <div id="photo-strip" class="photo-strip"></div>
+
+    <!-- Bottom centre: appears while the mouse is near the bottom edge -->
+    <div class="dock-zone">
+        <div class="dock">
+            <div class="dock-row">
+                <button id="game-btn" class="btn btn-primary btn-large">Start Game</button>
+                <button id="settings-btn" class="btn btn-large">Settings</button>
+            </div>
+            <button id="dock-reset-btn" class="btn btn-danger btn-reset">Reset</button>
+        </div>
+    </div>
+
+    <!-- Settings panel: slides in from the left (S key or Settings button) -->
+    <aside id="settings-panel" class="settings-panel" aria-label="Settings">
+        <div class="panel-head">
+            <h2>Settings</h2>
+            <button id="settings-close" class="icon-btn" aria-label="Close settings">×</button>
+        </div>
+        <p class="muted" style="margin:0">Press <strong>S</strong> to open or close.</p>
+
+        <form id="settings-form" class="settings-form">
+            <div class="section-label">Game</div>
+            <div class="field">
+                <label class="field-label" for="rounds">Number of rounds</label>
+                <input class="input" type="number" id="rounds" name="rounds" value="{{ rounds }}" min="1" max="{{ max_rounds }}" required>
+            </div>
+            <div class="field">
+                <label class="field-label" for="countdown">Countdown time (seconds)</label>
+                <input class="input" type="number" id="countdown" name="countdown" value="{{ countdown }}" min="1" required>
+            </div>
+            <div class="field">
+                <label class="field-label" for="resolution">Video resolution</label>
+                <div class="select-wrap">
+                    <select class="select" id="resolution" name="resolution">
+                        {% for value, label in [("640x480", "640 x 480"), ("1280x720", "1280 x 720"), ("1600x900", "1600 x 900"), ("1920x1080", "1920 x 1080")] %}
+                        <option value="{{ value }}" {% if resolution == value %}selected{% endif %}>{{ label }}</option>
+                        {% endfor %}
+                    </select>
+                    <span class="select-chevron" aria-hidden="true">▼</span>
+                </div>
+            </div>
+
+            <div class="section-label">Poses (select at least 2)</div>
+            <div class="pose-chips">
+                {% for pose in all_poses %}
+                <div class="pose-chip">
+                    <input type="checkbox" name="poses" id="pose-{{ loop.index }}" value="{{ pose }}" {% if pose in selected_poses %}checked{% endif %}>
+                    <label for="pose-{{ loop.index }}">{{ pose }}</label>
+                </div>
+                {% endfor %}
+            </div>
+            <div id="pose-warning" class="form-warning" hidden>Please select at least 2 poses.</div>
+
+            <div class="section-label">Overlay</div>
+            <div class="toggle-row">
+                <div class="toggle-text">
+                    <strong>Pose landmarks</strong>
+                    <span class="muted">Skeleton lines and joint dots</span>
+                </div>
+                <label class="switch">
+                    <input type="checkbox" name="show_landmarks" id="cb-landmarks" {% if show_landmarks %}checked{% endif %}>
+                    <span class="switch-slider"></span>
+                </label>
+            </div>
+            <div class="toggle-row">
+                <div class="toggle-text">
+                    <strong>Bounding box</strong>
+                    <span class="muted">Green box around the player</span>
+                </div>
+                <label class="switch">
+                    <input type="checkbox" name="show_bbox" id="cb-bbox" {% if show_bbox %}checked{% endif %}>
+                    <span class="switch-slider"></span>
+                </label>
+            </div>
+            <div id="overlay-warning" class="form-warning" hidden>Please turn on at least one overlay.</div>
+
+            <div class="section-label">Leaderboard</div>
+            <div class="toggle-row">
+                <div class="toggle-text">
+                    <strong>Leaderboard</strong>
+                    <span class="muted">Off: no name entry, no board on screen, scores not saved</span>
+                </div>
+                <label class="switch">
+                    <input type="checkbox" name="leaderboard_enabled" id="cb-leaderboard" {% if leaderboard_enabled %}checked{% endif %}>
+                    <span class="switch-slider"></span>
+                </label>
+            </div>
+            <button id="lb-edit-btn" type="button" class="btn btn-block">Edit Leaderboard…</button>
+
+            <button type="submit" class="btn btn-primary btn-block">Save Settings</button>
+        </form>
+    </aside>
+
+    <!-- Staff editor for the leaderboard -->
+    <div id="lb-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="lb-modal-title" hidden>
+        <div class="modal-box">
+            <div class="panel-head">
+                <h2 id="lb-modal-title">Edit Leaderboard</h2>
+                <button id="lb-close" class="icon-btn" aria-label="Close">×</button>
+            </div>
+            <div class="lb-table-wrap">
+                <table class="lb-table">
+                    <thead><tr><th>Name</th><th>Score</th><th>Set</th><th><span class="sr-only">Delete</span></th></tr></thead>
+                    <tbody id="lb-tbody"></tbody>
+                </table>
+                <p id="lb-empty" class="muted lb-empty" hidden>The leaderboard is empty.</p>
+            </div>
+            <div id="lb-admin-msg" class="admin-msg" aria-live="polite"></div>
+            <div class="modal-actions">
+                <button id="lb-add" type="button" class="btn">+ Add entry</button>
+                <button id="lb-clear" type="button" class="btn">Clear leaderboard</button>
+                <button id="lb-save" type="button" class="btn btn-primary">Save changes</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="focus-msg" class="focus-msg" hidden>Click this window to regain focus</div>
+    <div id="toast" class="toast" role="status"></div>
+
+    <script src="/static/js/leaderboard.js"></script>
+    <script src="/static/js/leaderboard-admin.js"></script>
+    <script src="/static/js/game.js"></script>
+</body>
+</html>

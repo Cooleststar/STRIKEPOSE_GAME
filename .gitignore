@@ -171,3 +171,6 @@ train_model/training_data/
 *.logs
 # New pose recordings (contain photos of people) - keep them off GitHub
 new_data/
+# Leaderboard (player names)
+data/leaderboard.json
+data/leaderboard.json.tmp

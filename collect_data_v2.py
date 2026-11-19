@@ -49,7 +49,8 @@ POSES = {
     "squat": ("Squat", "Squat down (mix deep and half squats)"),
     "X": ("X", "Arms up and out, legs wide apart: make an X"),
     "67": ("67", "Palms up, bounce hands up and down in turns - keep moving!"),
-    "other": ("Pose", "Any OTHER pose - something different every time"),
+    "tpose": ("T-Pose", "Arms straight out sideways at shoulder height, legs together"),
+    "other": ("Pose", "Any OTHER pose (not a T-pose) - something different every time"),
     "empty": ("Hide", "Everyone step completely out of view"),
 }
 
@@ -136,7 +137,29 @@ def build_queue(poses, rounds):
     return queue
 
 
-def check_capture(pose, coords, results):
+def tpose_problems(coords, aspect=16 / 9):
+    """What stops 12 body points (extract_landmarks format) from being a T-pose. Empty list = looks like one.
+    Distances are measured in torso lengths, so it works at any distance from the camera.
+    aspect = frame width / height (points are fractions of width and height, so x is rescaled to match y)."""
+    # Order: shoulders 0-1, elbows 2-3, wrists 4-5, hips 6-7, knees 8-9, ankles 10-11 (y grows downwards)
+    coords = np.asarray(coords, dtype=float) * [aspect, 1.0]
+    torso = np.linalg.norm((coords[0] + coords[1]) / 2 - (coords[6] + coords[7]) / 2)
+    if torso < 1e-6:
+        return ["body not detected properly"]
+    problems = []
+    for shoulder, elbow, wrist in ((0, 2, 4), (1, 3, 5)):
+        level = all(abs(coords[j][1] - coords[shoulder][1]) < 0.35 * torso for j in (elbow, wrist))
+        out = abs(coords[wrist][0] - coords[shoulder][0]) > 0.8 * torso
+        if not (level and out):
+            problems.append("arms not straight out at shoulder height")
+            break
+    shoulder_width = abs(coords[0][0] - coords[1][0])
+    if abs(coords[10][0] - coords[11][0]) > max(1.5 * shoulder_width, 0.6 * torso):
+        problems.append("legs wide apart (that looks like X)")
+    return problems
+
+
+def check_capture(pose, coords, results, aspect=16 / 9):
     """Returns a warning for recordings that are probably unusable ('' if it looks fine)."""
     detected = coords.any()
     if pose == "empty":
@@ -146,6 +169,10 @@ def check_capture(pose, coords, results):
     visibility = [results.pose_landmarks.landmark[i].visibility for i in BODY_LANDMARKS]
     if min(visibility) < MIN_VISIBILITY:
         return "Some joints not clearly visible (feet or hands out of view?)"
+    if pose == "tpose" and tpose_problems(coords, aspect):
+        return "Not a T-pose: " + tpose_problems(coords, aspect)[0]
+    if pose == "other" and "arms not straight out at shoulder height" not in tpose_problems(coords, aspect):
+        return "Looks like a T-pose - do a different pose"
     return ""
 
 
@@ -366,7 +393,7 @@ def main():
                     else:
                         pose = queue.pop(0)
                         hint = "" if pose == "empty" else POSITION_HINTS[session.count(pose) % len(POSITION_HINTS)]
-                        warning = check_capture(pose, latest["coords"], latest["results"])
+                        warning = check_capture(pose, latest["coords"], latest["results"], width / height)
                         sequence = np.array([c for _, c in history]) if history else np.zeros((0, 12, 2))
                         times = np.array([t - latest["time"] for t, _ in history])
                         row = session.save(pose, hint, latest["clean"], latest["coords"], sequence, times, warning)

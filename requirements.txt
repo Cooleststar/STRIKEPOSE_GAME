@@ -13,3 +13,4 @@ h5py
 pillow
 python-dateutil
 Werkzeug
+flask-sock

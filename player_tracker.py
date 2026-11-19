@@ -27,7 +27,10 @@ POSE_MODEL_PATH = "./model/pose_landmarker_lite.task"  # lite = same pose model 
 VISIBILITY_MIN = 0.5        # landmarks below this visibility are ignored for the box
 ZONE_MIN_HALF_WIDTH = 0.15  # the player's zone reaches at least this far left/right of their centre
 ZONE_WIDTH_FACTOR = 1.0     # ...or this many box-widths, whichever is wider
-MIN_PERSON_HEIGHT = 0.15    # smaller (far-away) people are never picked as the player
+# Detections shorter than this are ignored, both when choosing and when following the player.
+# The detector often reports small objects as people (e.g. the top of the 3D printer: <= 0.11 tall);
+# real players in all recordings are >= 0.25 tall, even squatting.
+MIN_PERSON_HEIGHT = 0.15
 RELOCK_AFTER = 10           # seconds missing before the tracker picks a new player anywhere
 # Areas searched while choosing a player: whole frame plus overlapping strips (x_left, x_right)
 LOCK_ON_STRIPS = [(0.0, 1.0), (0.0, 0.55), (0.25, 0.75), (0.45, 1.0)]
@@ -139,7 +142,8 @@ class PlayerTracker:
         else:
             x_left, x_right = self.zone
             centre = (x_left + x_right) / 2
-            in_zone = [p for p in self._detect(frame_rgb, x_left, x_right) if x_left <= p.cx <= x_right]
+            in_zone = [p for p in self._detect(frame_rgb, x_left, x_right)
+                       if x_left <= p.cx <= x_right and p.height >= MIN_PERSON_HEIGHT]
             player = min(in_zone, key=lambda p: abs(p.cx - centre)) if in_zone else None
 
         if player is not None:

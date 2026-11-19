@@ -4,82 +4,44 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>STRIKE A POSE!</title>
-    <link rel="stylesheet" href="/static/css/main.css">
-    <link rel="stylesheet" href="/static/css/app.css">
+    <link rel="icon" href="/static/images/favicon.png">
+    <link rel="stylesheet" href="/static/css/ui.css">
 </head>
 <body>
-    <div id="top-logos">
-        <img src="/static/images/fusionlogo.png" alt="Fusion Logo">
-        <img src="/static/images/11logo.png" alt="11 Logo">
-        <div id="photo-strip"></div>
-    </div>
-    <div class="main-container">
-        <div id="video-section">
-            <!-- Fixed-height banner ABOVE the video -->
-            <div id="game-banner">
-                <div id="banner-idle" class="banner-content">
-                    <span id="banner-idle-title" class="banner-title">SELECT CAMERA</span>
-                </div>
+    <main class="select-page">
+        <div class="select-column">
+            <div class="select-head">
+                <h1 class="app-title">Strike a Pose!</h1>
+                <p class="app-subtitle muted">Select a camera to get started</p>
+            </div>
 
-                <div id="banner-hud" class="banner-content" style="display: none;">
-                    <span id="hud-rounds-left"></span>
-                    <span id="hud-countdown"></span>
-                    <span id="hud-points"></span>
-                </div>
-
-                <div id="banner-gameover" class="banner-content" style="display: none;">
-                    <span class="banner-title">GAME OVER!</span>
-                    <span id="banner-points" class="banner-points"></span>
+            <div class="field">
+                <label class="field-label" for="camera-select">Camera</label>
+                <div class="select-wrap">
+                    <select id="camera-select" class="select">
+                        <optgroup label="RTSP Cameras" id="rtsp-group">
+                            <option value="custom">Custom RTSP...</option>
+                        </optgroup>
+                        <optgroup label="Local">
+                            <option value="webcam">USB / Webcam</option>
+                        </optgroup>
+                    </select>
+                    <span class="select-chevron" aria-hidden="true">▼</span>
                 </div>
             </div>
 
-            <!-- Video with overlays -->
-            <div id="video-container">
-                <img id="video-feed" src="/api/vidFeed" alt="Video Feed" />
-                <div id="video-dim-overlay" class="video-overlay dim-overlay active"></div>
-                <div id="flash-correct" class="video-overlay flash flash-correct"></div>
-                <div id="flash-incorrect" class="video-overlay flash flash-incorrect"></div>
+            <div class="field" id="custom-group" hidden>
+                <label class="field-label" for="camera-url">RTSP URL</label>
+                <input type="text" id="camera-url" class="input" placeholder="rtsp://user:pass@192.168.1.x" spellcheck="false" autocomplete="off">
             </div>
+
+            <p id="webcam-info" class="muted" hidden>Looking for cameras...</p>
+
+            <button id="start-btn" class="btn btn-primary btn-block btn-large">Start</button>
+            <p id="start-error" class="error-text" role="alert"></p>
         </div>
-        
-        <div id="control-panel">
-            <h1 class="title">STRIKE A POSE!</h1>
-            
-            <!-- Camera select (visible when not streaming) -->
-            <div id="camera-select-group" class="control-group">
-                <label for="camera-select">Camera Source:</label>
-                <select id="camera-select">
-                    <option value="custom" id="network-option">Custom RTSP...</option>
-                </select>
-            </div>
+    </main>
 
-            <!-- Network camera fields (visible when "Network / IP camera" is selected) -->
-            <div id="network-camera-group" class="control-group" style="display: none;">
-                <label for="camera-url">RTSP URL:</label>
-                <input type="text" id="camera-url" placeholder="rtsp://user:pass@192.168.1.x" spellcheck="false">
-            </div>
-
-            <!-- Camera info (visible when streaming) -->
-            <div id="camera-info-group" class="control-group" style="display: none;">
-                <label>Camera in use:</label>
-                <span id="camera-info" style="color: #00d06c; font-weight: bold; font-size: 1rem;"></span>
-            </div>
-            
-            <button id="start-stream-btn" class="primary-btn">Start Camera</button>
-            <br/><br/>
-            <hr/>
-            <br/>
-            
-            <button id="start-game-btn" class="primary-btn">Start Game</button>
-            <button id="reset-game-btn" class="danger-btn">Stop Game</button>
-            
-            <br/><br/>
-            <a href="/settings" class="settings-link"><button>Settings</button></a>
-            
-            <div id="toast" class="toast"></div>
-        </div>
-    </div>
-    
-    <script src="/static/js/app.js"></script>
+    <script src="/static/js/select.js"></script>
 </body>
 </html>

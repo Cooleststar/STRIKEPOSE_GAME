@@ -1,37 +1,52 @@
 import os
 import json
-from flask import Flask, Response, render_template, request, jsonify
+import threading
+from flask import Flask, Response, redirect, render_template, request, jsonify
 from flask_cors import CORS
+from flask_sock import Sock
+from simple_websocket import ConnectionClosed
 from lib.videoplayer import VideoPlayer, redact_url
 from lib.utils import list_camera_devices, init_logger, log_info
 from engine import PoseGameEngine
 import camera_config
+import leaderboard
 
 app = Flask(__name__)
 CORS(app)
+sock = Sock(app)
 
 init_logger()
 
-# 1280x720 video streaming size
-videoplayer = VideoPlayer(width=1280, height=720, fps=25)
+# Default video size (can be changed in the settings panel while running)
+videoplayer = VideoPlayer(width=1920, height=1080, fps=25)
 game_engine = PoseGameEngine(videoplayer)
 
 @app.route("/")
 def index():
+    """Page 1: camera selection."""
     return render_template("index.html")
 
-@app.route("/settings")
-def settings():
-    game_engine.reset_game()
+@app.route("/game")
+def game():
+    """Page 2: full-screen video feed with the game controls and settings panel."""
+    if not videoplayer.is_started():
+        return redirect("/")  # no camera chosen yet
     resolution = f"{videoplayer.width}x{videoplayer.height}"
-    return render_template("settings.html",
+    return render_template("game.html",
                            rounds=game_engine.rounds_total,
                            countdown=game_engine.countdown_total,
                            resolution=resolution,
                            show_landmarks=game_engine.show_landmarks,
                            show_bbox=game_engine.show_bbox,
+                           leaderboard_enabled=game_engine.leaderboard_enabled,
+                           max_rounds=leaderboard.MAX_SCORE,
                            all_poses=game_engine.poses,
                            selected_poses=game_engine.selected_poses)
+
+@app.route("/settings")
+def settings():
+    """Settings now live in a panel on the game page."""
+    return redirect("/game")
 
 @app.route("/api/vidFeed")
 def video_feed():
@@ -103,7 +118,8 @@ def stream_status():
 @app.route("/api/submit_settings", methods=["POST"])
 def submit_settings():
     try:
-        rounds = int(request.form.get("rounds", 10))
+        # Rounds capped so a score always fits the leaderboard's range
+        rounds = max(1, min(int(request.form.get("rounds", 10)), leaderboard.MAX_SCORE))
         countdown = int(request.form.get("countdown", 5))
         game_engine.update_settings(rounds, countdown)
 
@@ -128,6 +144,9 @@ def submit_settings():
         game_engine.update_visual_settings(show_landmarks, show_bbox)
         log_info(f"Visual settings: landmarks={show_landmarks}, bbox={show_bbox}")
 
+        game_engine.leaderboard_enabled = request.form.get("leaderboard_enabled") == "on"
+        log_info(f"Leaderboard enabled: {game_engine.leaderboard_enabled}")
+
         return jsonify({"message": "Settings updated"}), 200
     except Exception as e:
         log_info(f"Failed to update settings: {e}")
@@ -141,6 +160,68 @@ def camera_config_route():
 def list_cameras():
     return jsonify(list_camera_devices())
 
+# ---------- Leaderboard ----------
+
+# Open WebSockets; every submit and admin save pushes the new top 10 to all of them
+_ws_clients = set()
+_ws_lock = threading.Lock()  # one send at a time, and guards _ws_clients
+
+def broadcast_leaderboard(top):
+    message = json.dumps({"topic": "leaderboard", "top": top})
+    with _ws_lock:
+        for ws in list(_ws_clients):
+            try:
+                ws.send(message)
+            except Exception:
+                _ws_clients.discard(ws)
+
+@sock.route("/ws")
+def websocket(ws):
+    with _ws_lock:
+        _ws_clients.add(ws)
+    try:
+        while True:
+            ws.receive()  # clients don't send anything; this just waits until the socket closes
+    except ConnectionClosed:
+        pass
+    finally:
+        with _ws_lock:
+            _ws_clients.discard(ws)
+
+@app.route("/leaderboard")
+def leaderboard_top():
+    return jsonify({"top": leaderboard.top()})
+
+@app.route("/leaderboard/check_name")
+def leaderboard_check_name():
+    return jsonify({"available": leaderboard.is_name_available(request.args.get("name", ""))})
+
+@app.route("/leaderboard/submit", methods=["POST"])
+def leaderboard_submit():
+    if not game_engine.leaderboard_enabled:
+        return jsonify({"message": "The leaderboard is turned off"}), 409
+    payload = request.get_json(silent=True) or {}
+    try:
+        result = leaderboard.submit(payload.get("score"), payload.get("name"))
+    except leaderboard.LeaderboardError as e:
+        return jsonify({"message": str(e)}), 400
+    broadcast_leaderboard(result["top"])
+    return jsonify(result)
+
+# Admin editor (opened from the settings panel; no password, by request)
+@app.route("/leaderboard/admin/entries", methods=["POST"])
+def leaderboard_admin_entries():
+    return jsonify({"entries": leaderboard.all_entries()})
+
+@app.route("/leaderboard/admin/save", methods=["POST"])
+def leaderboard_admin_save():
+    payload = request.get_json(silent=True) or {}
+    try:
+        result = leaderboard.replace_all(payload.get("entries"))
+    except leaderboard.LeaderboardError as e:
+        return jsonify({"message": str(e)}), 400
+    broadcast_leaderboard(leaderboard.top(result["entries"]))
+    return jsonify(result)
 
 
 if __name__ == "__main__":

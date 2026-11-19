@@ -1,0 +1,28 @@
+# Recordings in new_data/ that import_new_data.py does NOT copy into training_data.
+# One recording id per line (the file name without .npy), then '#' and the reason.
+# The files stay in new_data/; delete a line here and re-run the import to use one again.
+
+# 2026-11-12 alex
+stand_alex_20261112-130824-026   # hands hidden behind the back
+other_alex_20261112-130605-778   # looks like Stand
+other_alex_20261112-130829-544   # looks like Stand
+other_alex_20261112-130857-184   # looks like Stand
+other_alex_20261112-130913-718   # looks like Stand
+other_alex_20261112-130638-986   # hands in front of chest: looks like 67 to the model
+other_alex_20261112-130723-217   # hands in front of chest: looks like 67 to the model
+other_alex_20261112-130818-500   # hands in front of chest: looks like 67 to the model
+
+# 2026-11-12 jenas
+tpose_jenas_20261112-131424-147  # arms still down (too late)
+tpose_jenas_20261112-131446-261  # arms only half raised
+X_jenas_20261112-131513-903      # arms level, not up: a T-pose with wide legs
+other_jenas_20261112-131350-992  # looks like a T-pose
+other_jenas_20261112-131457-336  # looks like X
+other_jenas_20261112-131402-065  # hands in front of chest: looks like 67 to the model
+other_jenas_20261112-131435-199  # hands in front of chest: looks like 67 to the model
+other_jenas_20261112-131508-383  # hands in front of chest: looks like 67 to the model
+other_jenas_20261112-131535-977  # hands in front of chest: looks like 67 to the model
+other_jenas_20261112-131558-065  # hands in front of chest: looks like 67 to the model
+other_jenas_20261112-131614-621  # hands in front of chest: looks like 67 to the model
+other_jenas_20261112-131647-747  # hands in front of chest: looks like 67 to the model
+other_jenas_20261112-131658-783  # hands in front of chest: looks like 67 to the model

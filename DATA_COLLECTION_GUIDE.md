@@ -33,6 +33,12 @@ This guide walks you through recording new examples of each pose with the IP cam
 .\.venv\Scripts\python.exe collect_data_v2.py --person alex --poses 67 other --source rtsp://192.168.1.68:554/Streaming/Channels/101 --user admin
 ```
 
+**T-Pose session** (for the new T-Pose; one per person, about 2 minutes). Records T-Pose plus the poses it is most easily confused with:
+```powershell
+.\.venv\Scripts\python.exe collect_data_v2.py --person alex --poses tpose X other stand --source rtsp://192.168.1.68:554/Streaming/Channels/101 --user admin
+```
+Only want T-Poses? Use `--poses tpose` instead.
+
 Replace `admin` if your camera uses a different username. Each time, the script asks for the camera password. **Your typing is hidden, which is normal.** Type it and press Enter.
 
 | Key | What it does |
@@ -109,7 +115,7 @@ This checks the camera connection and lets everyone see how it works. Sessions n
 4. **Check the window:**
    - The image is **mirrored**, like a mirror. Step to your left and you move to the left side of the screen.
    - A **blue skeleton with white dots** is drawn on the person. If there's no skeleton, the camera can't see the body properly (see [Troubleshooting](#troubleshooting)).
-5. Press **SPACE**. You'll record each of the 6 poses once. For each one:
+5. Press **SPACE**. You'll record each of the 7 poses once. For each one:
    - The top of the window shows the **pose name**, a short **instruction**, and **where to stand** (yellow).
    - A big **countdown** number appears on the right. A short beep sounds each second.
    - At zero there's a **long beep**, and the photo is taken.
@@ -123,7 +129,7 @@ If the camera doesn't connect, the terminal shows a message. Look it up in [Trou
 
 ---
 
-## 5. The six poses
+## 5. The seven poses
 
 Read this together before recording. In the window, each pose shows under its game name; the folder name is what you'll see in the data folders.
 
@@ -131,15 +137,15 @@ Read this together before recording. In the window, each pose shows under its ga
 |---|---|---|---|
 | **Stand** (`stand`) | Stand straight, facing the camera, arms relaxed at your sides | Feet together or a little apart; arms touching the body or slightly away | Hands on hips, raised arms (those are "Pose") |
 | **Squat** (`squat`) | Squat down facing the camera, and **hold still until the long beep** | Depth (as your group decided), feet width, arms forward or on knees | Moving at the beep; turning sideways |
-| **X** (`X`) | Arms up and out in a V, legs wide apart, like the letter X | How high the arms are, how wide the legs are | Arms straight sideways (that's a T-pose, which is "Pose") |
+| **X** (`X`) | Arms up and out in a V, legs wide apart, like the letter X | How high the arms are, how wide the legs are | Arms straight sideways with legs together (that's a T-Pose) |
+| **T-Pose** (`tpose`) | Face the camera, arms **straight out sideways at shoulder height**, palms down, **legs together** | A little higher or lower (but still level), hands open or fists | Arms raised up in a V or legs wide apart (that's X); bent elbows; turning sideways. The script warns you (red **CHECK**) if it doesn't look like a T-pose |
 | **67** (`67`) | Hands in front at belly or chest height, palms up, bouncing up and down **in turns**, the "6-7" gesture | Speed, how high the hands go | Standing still. **Start moving when the countdown shows 2 and keep going through the long beep.** The script saves the last second of movement |
-| **Pose** (`other`) | **Any pose that is clearly NOT one of the others.** Be creative and never repeat yourself | See the ideas below | Anything that looks like Stand, Squat, X or 67 |
+| **Pose** (`other`) | **Any pose that is clearly NOT one of the others.** Be creative and never repeat yourself | See the ideas below | Anything that looks like Stand, Squat, X, 67 or T-Pose |
 | **Hide** (`empty`) | **Everyone** walks completely out of the camera view before the long beep | Nothing to vary | Leaving a foot, arm or head in view; someone in the background |
 
 **Ideas for "Pose":**
 - hands on hips
 - one arm up, like asking a question
-- T-pose (arms straight out sideways)
 - lunge
 - standing on one leg
 - arms crossed
@@ -151,7 +157,7 @@ Read this together before recording. In the window, each pose shows under its ga
 - a superhero landing
 - a "thinking" pose
 
-"Pose" is the game's catch-all for "something else", so the more variety, the better.
+"Pose" is the model's catch-all for "something else", so the more variety, the better. It is never asked for in the game, but it teaches the model what a wrong pose looks like. **No T-poses here:** the script warns you if a "Pose" recording looks like one.
 
 **Where to stand:** each recording tells you where to stand: *centre*, *step to your LEFT*, *step to your RIGHT*, *step BACK*, or *step CLOSER*. Move about one big step. The whole body must stay on screen, so check that the skeleton reaches your feet. This teaches the model that a squat is a squat wherever you are in the room.
 
@@ -168,7 +174,7 @@ Read this together before recording. In the window, each pose shows under its ga
    - **Use the same name every time** the same person records, even on another day. Claude uses the names to keep each person's recordings together.
 2. Type the camera password when asked.
 3. The window shows **READY**. The poser takes their place, and the operator checks the skeleton covers them head to feet. Then press **SPACE**.
-4. **Record 60 poses:** 10 of each, in random order. That takes about 6–7 minutes. For every recording:
+4. **Record 70 poses:** 10 of each, in random order. That takes about 7–8 minutes. For every recording:
    1. Read the pose name and where to stand (or the operator calls them out).
    2. Get into position and into the pose during the countdown.
    3. **Hold it until the long beep.** For **67**, keep moving through the beep.
