@@ -1013,15 +1013,265 @@ body {
     paint-order: stroke fill;
 }
 
-.res-title {
-    margin-top: -6px;
-    font-size: 1.3rem;
-    font-weight: 900;
-    color: #ffd34d;
+/* ---------- Pose demo (top right) ---------- */
+
+.pose-demo {
+    position: fixed;
+    top: 16px;
+    right: 16px;
+    z-index: 11;
+    width: clamp(140px, 14vw, 260px);
+    padding: 6px;
+    border-radius: 14px;
+    background: rgba(12, 13, 15, 0.6);
+    border: 1px solid var(--border);
+    text-align: center;
+    pointer-events: none;
 }
 
-.res-title:empty {
+.pose-demo img {
+    display: block;
+    width: 100%;
+    height: auto;
+    border-radius: 10px;
+}
+
+.pose-demo-fallback {
+    aspect-ratio: 3 / 4;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 10px;
+    border-radius: 10px;
+    background: var(--surface);
+}
+
+.pose-demo-emoji {
+    font-size: clamp(3rem, 5vw, 5rem);
+    line-height: 1;
+}
+
+.pose-demo-text {
+    font-size: clamp(0.75rem, 1vw, 0.95rem);
+    font-weight: 600;
+    color: var(--muted);
+}
+
+.pose-demo-name {
+    padding: 6px 0 2px;
+    font-size: clamp(1rem, 1.6vw, 1.5rem);
+    font-weight: 900;
+    color: var(--accent);
+}
+
+/* ---------- 67 round arcade effects (levels: body.arcade-l1 ... arcade-l4) ---------- */
+
+.arcade {
+    position: fixed;
+    inset: 0;
+    z-index: 9;  /* above the feed, below the HUD, reps count and pose demo */
+    pointer-events: none;
     display: none;
+    overflow: hidden;
+}
+
+.arcade-on .arcade { display: block; }
+.arcade > div { position: absolute; }
+
+/* Level 1: CRT scanlines + vignette */
+.arc-scan {
+    inset: 0;
+    background:
+        repeating-linear-gradient(to bottom, rgba(0, 0, 0, 0.28) 0 2px, transparent 2px 4px),
+        radial-gradient(ellipse at center, transparent 55%, rgba(0, 0, 0, 0.65) 100%);
+}
+
+/* Level 1: rainbow neon border (faster each level) */
+.arc-border {
+    inset: 0;
+    border: 10px solid #ff00e6;
+    box-shadow: inset 0 0 40px #ff00e6, 0 0 40px #ff00e6;
+    animation: arc-rainbow 3s linear infinite;
+}
+
+.arcade-l2 .arc-border { animation-duration: 1.4s; }
+.arcade-l3 .arc-border { animation-duration: 0.7s; border-width: 14px; }
+.arcade-l4 .arc-border { animation-duration: 0.3s; border-width: 18px; }
+
+@keyframes arc-rainbow {
+    to { filter: hue-rotate(360deg); }
+}
+
+/* Level 1: punchier colours on the feed */
+.arcade-l1 #video-feed { filter: saturate(1.5) contrast(1.12); }
+
+/* Level 2: zoom pulse + hue cycling */
+.arcade-l2 #video-feed {
+    animation: arc-pulse 0.5s ease-out infinite, arc-hue 5s linear infinite;
+}
+
+@keyframes arc-pulse {
+    0% { scale: 1.045; }
+    100% { scale: 1; }
+}
+
+@keyframes arc-hue {
+    from { filter: saturate(1.7) contrast(1.18) hue-rotate(0deg); }
+    to { filter: saturate(1.7) contrast(1.18) hue-rotate(360deg); }
+}
+
+/* Level 3+: red/cyan colour split (static filter; the glitch jolts add the hue twists) */
+.arcade-l3 #video-feed {
+    animation: arc-pulse 0.33s ease-out infinite;
+    filter: url(#arc-chroma) saturate(1.9) contrast(1.25);
+}
+
+.arcade-l4 #video-feed { animation-duration: 0.22s; }
+
+/* Level 2: rotating speed lines from the centre */
+.arc-speed {
+    inset: -50%;
+    display: none;
+    background: repeating-conic-gradient(from 0deg, rgba(255, 255, 255, 0.16) 0deg 2deg, transparent 2deg 12deg);
+    -webkit-mask: radial-gradient(circle, transparent 18%, #000 45%);
+    mask: radial-gradient(circle, transparent 18%, #000 45%);
+    animation: arc-spin 6s linear infinite;
+}
+
+.arcade-l2 .arc-speed { display: block; }
+.arcade-l3 .arc-speed { animation-duration: 2.5s; }
+.arcade-l4 .arc-speed { animation-duration: 1s; }
+
+@keyframes arc-spin {
+    to { transform: rotate(360deg); }
+}
+
+/* Level 4: red alarm pulse at the edges */
+.arc-alarm {
+    inset: 0;
+    display: none;
+    box-shadow: inset 0 0 160px 40px rgba(255, 0, 40, 0.85);
+    animation: arc-alarm 0.5s ease-in-out infinite alternate;
+}
+
+.arcade-l4 .arc-alarm { display: block; }
+
+@keyframes arc-alarm {
+    from { opacity: 0.25; }
+    to { opacity: 1; }
+}
+
+.arc-flash {
+    inset: 0;
+    background: #fff;
+    opacity: 0;
+}
+
+/* POWER bar (below the time pill) */
+.arc-power {
+    top: 74px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: min(44vw, 560px);
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-family: "Courier New", monospace;
+    font-weight: 900;
+}
+
+.arc-power-label {
+    min-width: 7.5em;
+    text-align: right;
+    font-size: clamp(0.9rem, 1.4vw, 1.3rem);
+    letter-spacing: 2px;
+    color: #ffe14d;
+    -webkit-text-stroke: 1px #000;
+}
+
+.arc-power-track {
+    flex: 1;
+    height: 22px;
+    border: 3px solid #fff;
+    border-radius: 4px;
+    background: rgba(0, 0, 0, 0.55);
+    overflow: hidden;
+}
+
+.arc-power-fill {
+    width: 0;
+    height: 100%;
+    background: repeating-linear-gradient(90deg, #00ff6a 0 14px, #00c853 14px 18px);
+    transition: width 0.2s ease-out;
+}
+
+.arc-power.is-max .arc-power-fill {
+    background: repeating-linear-gradient(90deg, #ff2bd6 0 14px, #ffe14d 14px 28px);
+    animation: arc-alarm 0.25s linear infinite alternate;
+}
+
+.arc-power.is-max .arc-power-label {
+    color: #ff4fd8;
+    animation: arc-alarm 0.25s linear infinite alternate;
+}
+
+/* Level 4: HURRY UP! band, above the reps count */
+.arc-hurry {
+    left: 0;
+    right: 0;
+    bottom: 190px;
+    display: none;
+    padding: 6px 0;
+    background: repeating-linear-gradient(45deg, #ffd400 0 24px, #111 24px 48px);
+    overflow: hidden;
+    white-space: nowrap;
+}
+
+.arc-hurry span {
+    display: inline-block;
+    padding: 4px 0;
+    background: #ff1744;
+    color: #fff;
+    font-family: "Courier New", monospace;
+    font-size: clamp(1.4rem, 2.6vw, 2.4rem);
+    font-weight: 900;
+    letter-spacing: 4px;
+    animation: arc-marquee 4s linear infinite;
+}
+
+.arcade-l4 .arc-hurry { display: block; }
+
+@keyframes arc-marquee {
+    from { transform: translateX(0); }
+    to { transform: translateX(-50%); }
+}
+
+/* Giant countdown digits and TIME! */
+.fx-arcade {
+    font-family: "Courier New", monospace;
+    font-weight: 900;
+    line-height: 1;
+    -webkit-text-stroke: 6px #000;
+    paint-order: stroke fill;
+    text-shadow: 8px 8px 0 #ff00e6, -8px -8px 0 #00e5ff;
+}
+
+.fx-arcade-digit { font-size: clamp(10rem, 30vw, 26rem); color: #ffe14d; }
+.fx-arcade-time { font-size: clamp(6rem, 18vw, 16rem); color: #ff1744; }
+
+/* "Reduce motion" on the PC: keep the static effects, drop the movement and flashing */
+.arcade-calm #video-feed { animation: none !important; }
+.arcade-calm .arc-border,
+.arcade-calm .arc-speed,
+.arcade-calm .arc-alarm,
+.arcade-calm .arc-hurry span,
+.arcade-calm .arc-power-fill,
+.arcade-calm .arc-power-label { animation: none !important; }
+
+@media (max-width: 700px) {
+    .pose-demo { top: 120px; width: 110px; }
 }
 
 @media (max-width: 520px) {

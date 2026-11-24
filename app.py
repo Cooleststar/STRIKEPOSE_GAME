@@ -10,6 +10,7 @@ from lib.utils import list_camera_devices, init_logger, log_info
 from engine import PoseGameEngine
 import camera_config
 import leaderboard
+import pose_demos
 
 app = Flask(__name__)
 CORS(app)
@@ -42,6 +43,10 @@ def game():
                            show_bbox=game_engine.show_bbox,
                            leaderboard_enabled=game_engine.leaderboard_enabled,
                            brainrot=game_engine.brainrot,
+                           save_photos=game_engine.save_photos,
+                           show_pose_demo=game_engine.show_pose_demo,
+                           pose_demo_info={"pose_slugs": pose_demos.POSE_SLUGS,
+                                           "instructions": pose_demos.INSTRUCTIONS},
                            max_rounds=leaderboard.MAX_SCORE,
                            all_poses=game_engine.poses,
                            selected_poses=game_engine.selected_poses)
@@ -151,6 +156,8 @@ def submit_settings():
         log_info(f"Visual settings: landmarks={show_landmarks}, bbox={show_bbox}")
 
         game_engine.leaderboard_enabled = request.form.get("leaderboard_enabled") == "on"
+        game_engine.save_photos = request.form.get("save_photos") == "on"
+        game_engine.show_pose_demo = request.form.get("show_pose_demo") == "on"
 
         # Brainrot mode: one switch per effect
         game_engine.brainrot = {effect: request.form.get(f"brainrot_{effect}") == "on"
@@ -169,6 +176,13 @@ def camera_config_route():
 @app.route("/api/listCameras", methods=["GET"])
 def list_cameras():
     return jsonify(list_camera_devices())
+
+# ---------- Pose demo photos (top-right corner during each round) ----------
+
+@app.route("/api/pose_demos")
+def pose_demo_list():
+    return jsonify({"available": pose_demos.available()})
+
 
 # ---------- Leaderboard ----------
 

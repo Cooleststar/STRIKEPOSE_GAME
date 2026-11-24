@@ -62,7 +62,6 @@
         <div id="res-name" class="res-name"></div>
         <div class="res-score-label">Score</div>
         <div id="res-score" class="res-score"></div>
-        <div id="res-title" class="res-title"></div>
         <div id="res-rank" class="res-rank"></div>
         <div id="res-best" class="res-best"></div>
         <div id="lb-results"></div>
@@ -73,6 +72,18 @@
     </section>
 
     <div id="photo-strip" class="photo-strip"></div>
+
+    <!-- Top right: how to do the current pose -->
+    <div id="pose-demo" class="pose-demo" hidden>
+        <img id="pose-demo-img" alt="">
+        <div id="pose-demo-fallback" class="pose-demo-fallback" hidden>
+            <div id="pose-demo-emoji" class="pose-demo-emoji"></div>
+            <div id="pose-demo-text" class="pose-demo-text"></div>
+        </div>
+        <div id="pose-demo-name" class="pose-demo-name"></div>
+    </div>
+    <script id="pose-demo-info" type="application/json">{{ pose_demo_info|tojson }}</script>
+
 
     <!-- Bottom centre: appears while the mouse is near the bottom edge -->
     <div class="dock-zone">
@@ -157,6 +168,30 @@
             </div>
             <div id="overlay-warning" class="form-warning" hidden>Please turn on at least one overlay.</div>
 
+            <div class="section-label">Pose demos</div>
+            <div class="toggle-row">
+                <div class="toggle-text">
+                    <strong>Show pose demo</strong>
+                    <span class="muted">Photo of the target pose in the top-right corner (files in static/pose_demos)</span>
+                </div>
+                <label class="switch">
+                    <input type="checkbox" name="show_pose_demo" id="cb-pose-demo" {% if show_pose_demo %}checked{% endif %}>
+                    <span class="switch-slider"></span>
+                </label>
+            </div>
+
+            <div class="section-label">Photos</div>
+            <div class="toggle-row">
+                <div class="toggle-text">
+                    <strong>Pose snapshots</strong>
+                    <span class="muted">A photo of every passed pose, shown along the bottom</span>
+                </div>
+                <label class="switch">
+                    <input type="checkbox" name="save_photos" id="cb-photos" {% if save_photos %}checked{% endif %}>
+                    <span class="switch-slider"></span>
+                </label>
+            </div>
+
             <div class="section-label">Leaderboard</div>
             <div class="toggle-row">
                 <div class="toggle-text">
@@ -223,11 +258,11 @@
             </div>
             <div class="toggle-row">
                 <div class="toggle-text">
-                    <strong>Results titles</strong>
-                    <span class="muted">A title on the results screen, from NPC to Aura Farmer</span>
+                    <strong>67 arcade effects</strong>
+                    <span class="muted">Arcade-game effects on the video that build up as the 67 timer runs out</span>
                 </div>
                 <label class="switch">
-                    <input type="checkbox" name="brainrot_titles" id="cb-br-titles" {% if brainrot.titles %}checked{% endif %}>
+                    <input type="checkbox" name="brainrot_arcade" id="cb-br-arcade" {% if brainrot.arcade %}checked{% endif %}>
                     <span class="switch-slider"></span>
                 </label>
             </div>
@@ -263,6 +298,7 @@
     <div id="toast" class="toast" role="status"></div>
 
     <script src="/static/js/brainrot.js"></script>
+    <script src="/static/js/pose-demo.js"></script>
     <script src="/static/js/leaderboard.js"></script>
     <script src="/static/js/leaderboard-admin.js"></script>
     <script src="/static/js/game.js"></script>

@@ -174,3 +174,5 @@ new_data/
 # Leaderboard (player names)
 data/leaderboard.json
 data/leaderboard.json.tmp
+# Pose demo photos (photos of people)
+static/pose_demos/

@@ -87,6 +87,8 @@ document.addEventListener("DOMContentLoaded", () => {
         hudCountdown.hidden = next !== "countdown";
         hudPlaying.hidden = next !== "playing";
         showFlap("pose");  // 67 overlays only while playing; the poll shows them again
+        PoseDemo.update(next);
+        if (next !== "playing") Brainrot.arcadeStop();  // stamps TIME! only if the 67 timer had just run out
         dim.classList.toggle("active", next !== "playing" && next !== "countdown");
 
         const running = next === "playing" || next === "countdown";
@@ -202,7 +204,7 @@ document.addEventListener("DOMContentLoaded", () => {
     // ---------- Results ----------
 
     function clearResults() {
-        ["res-name", "res-score", "res-title", "res-rank", "res-best"].forEach(id => { $(id).textContent = ""; });
+        ["res-name", "res-score", "res-rank", "res-best"].forEach(id => { $(id).textContent = ""; });
         $("res-best").classList.remove("is-new-best");
         boardResults.setOwnName("");
     }
@@ -212,7 +214,6 @@ document.addEventListener("DOMContentLoaded", () => {
         ownRound = false;
         clearResults();
         $("res-score").textContent = points;
-        $("res-title").textContent = Brainrot.title(points, total);
         // Retry = same player again, so it needs the leaderboard and a name confirmed on this screen
         $("retry-btn").hidden = !leaderboardOn || !playerName;
         setPhase("finished");
@@ -339,6 +340,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
     function updateUI(data) {
         Brainrot.setEnabled(data.brainrot);
+        PoseDemo.update(phase, data);
         if (typeof data.leaderboard_enabled === "boolean" && data.leaderboard_enabled !== leaderboardOn) {
             setLeaderboardOn(data.leaderboard_enabled);
         }
@@ -350,6 +352,8 @@ document.addEventListener("DOMContentLoaded", () => {
             $("hud-pose").textContent = `${data.next_pose.toUpperCase()}: ${data.countdown}s`;
             $("hud-points").textContent = `Points: ${data.points}`;
             showFlap(data.round_mode || "pose", data);
+            if (data.round_mode === "flap") Brainrot.arcade(data);
+            else Brainrot.arcadeStop();  // the flapping timer just ended (stamps TIME!) or isn't running
         } else if (phase === "playing" && !awaitingStart) {
             if (data.state === "game_over") { trackEffects(data); finishRound(data.points, data.rounds_total); }
             else { ownRound = false; setPhase("waiting"); }  // stopped from another screen
@@ -435,6 +439,8 @@ document.addEventListener("DOMContentLoaded", () => {
             })
             .catch(() => showToast("Could not reach the server", "error"));
     });
+
+    PoseDemo.init();
 
     // ---------- Reset: stop the camera and go back to camera selection ----------
 

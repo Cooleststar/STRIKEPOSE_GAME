@@ -32,7 +32,7 @@ LABEL_MAP_V3 = {**LABEL_MAP_V2, "T-Pose": 6}
 NON_TARGET_POSES = {"Pose"}
 
 # Brainrot mode: over-the-top visual effects in the browser (static/js/brainrot.js), each one switchable in settings
-BRAINROT_EFFECTS = ("burst", "shake", "streaks", "miss", "flap", "titles")
+BRAINROT_EFFECTS = ("burst", "shake", "streaks", "miss", "flap", "arcade")
 
 # The "67" round. Change SIXTY_SEVEN_MODE to switch (and back):
 #   "flap": a timed round where the player flaps their forearms; reps are counted (flap_counter.py)
@@ -103,6 +103,12 @@ class PoseGameEngine:
 
         # Off: no leaderboard on screen, no name entry, and scores are not saved to it
         self.leaderboard_enabled = True
+
+        # Snapshot of the player on every passed round, shown in the photo row (settings)
+        self.save_photos = True
+
+        # Demo photo of the target pose in the top-right corner (settings)
+        self.show_pose_demo = True
 
         # Brainrot mode: every effect on by default
         self.brainrot = {effect: True for effect in BRAINROT_EFFECTS}
@@ -194,8 +200,10 @@ class PoseGameEngine:
             "flap_time_left": max(0, math.ceil(self.flap_end - time.time())),
             "flap_reps": self.flap_reps,
             "flap_target": self.flap_target,
+            "flap_seconds": self.flap_seconds,
             "flap_wrists": self.flap_wrists if self.round_mode == "flap" else [],
             "brainrot": self.brainrot,
+            "show_pose_demo": self.show_pose_demo,
         }
 
     def _finish_round(self, passed, frame):
@@ -216,7 +224,7 @@ class PoseGameEngine:
             self.incorrect_pose = True
 
         # Photo for the end screen on every correct round (Hide = nobody in view, so skipped)
-        if passed and self.current_pose != "Hide":
+        if passed and self.save_photos and self.current_pose != "Hide":
             photo_bgr = cv2.flip(cv2.cvtColor(frame, cv2.COLOR_RGB2BGR), 1)
             _, photo_buf = cv2.imencode(".jpg", photo_bgr, [cv2.IMWRITE_JPEG_QUALITY, 80])
             self.captured_photos.append(base64.b64encode(photo_buf).decode("utf-8"))
