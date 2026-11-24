@@ -26,6 +26,16 @@
             <span id="hud-pose" class="hud-pose"></span>
             <span id="hud-points" class="hud-points"></span>
         </div>
+        <div id="hud-flap-time" class="flap-pill" hidden></div>
+    </div>
+
+    <!-- 67 round: big 3-2-1, then reps at the bottom -->
+    <div id="flap-ready" class="flap-ready" hidden>
+        <div id="flap-ready-count" class="flap-ready-count"></div>
+        <div class="flap-ready-caption">67! Flap your arms</div>
+    </div>
+    <div id="flap-reps" class="flap-reps" hidden>
+        <span id="flap-reps-count"></span><span id="flap-reps-target" class="flap-reps-target"></span>
     </div>
 
     <!-- Centre cards: waiting -> naming -> (countdown, playing) -> finished -->
@@ -52,6 +62,7 @@
         <div id="res-name" class="res-name"></div>
         <div class="res-score-label">Score</div>
         <div id="res-score" class="res-score"></div>
+        <div id="res-title" class="res-title"></div>
         <div id="res-rank" class="res-rank"></div>
         <div id="res-best" class="res-best"></div>
         <div id="lb-results"></div>
@@ -91,6 +102,14 @@
             <div class="field">
                 <label class="field-label" for="countdown">Countdown time (seconds)</label>
                 <input class="input" type="number" id="countdown" name="countdown" value="{{ countdown }}" min="1" required>
+            </div>
+            <div class="field">
+                <label class="field-label" for="flap-seconds">67 round time (seconds)</label>
+                <input class="input" type="number" id="flap-seconds" name="flap_seconds" value="{{ flap_seconds }}" min="5" max="120" required>
+            </div>
+            <div class="field">
+                <label class="field-label" for="flap-target">67 reps to pass (each arm counts)</label>
+                <input class="input" type="number" id="flap-target" name="flap_target" value="{{ flap_target }}" min="1" max="400" required>
             </div>
             <div class="field">
                 <label class="field-label" for="resolution">Video resolution</label>
@@ -151,6 +170,68 @@
             </div>
             <button id="lb-edit-btn" type="button" class="btn btn-block">Edit Leaderboard…</button>
 
+            <div class="section-label">Brainrot mode</div>
+            <div class="toggle-row">
+                <div class="toggle-text">
+                    <strong>Point burst</strong>
+                    <span class="muted">Emoji explosion and a big word when a point is scored</span>
+                </div>
+                <label class="switch">
+                    <input type="checkbox" name="brainrot_burst" id="cb-br-burst" {% if brainrot.burst %}checked{% endif %}>
+                    <span class="switch-slider"></span>
+                </label>
+            </div>
+            <div class="toggle-row">
+                <div class="toggle-text">
+                    <strong>Screen shake</strong>
+                    <span class="muted">Shakes the screen on every point and miss</span>
+                </div>
+                <label class="switch">
+                    <input type="checkbox" name="brainrot_shake" id="cb-br-shake" {% if brainrot.shake %}checked{% endif %}>
+                    <span class="switch-slider"></span>
+                </label>
+            </div>
+            <div class="toggle-row">
+                <div class="toggle-text">
+                    <strong>Streak messages</strong>
+                    <span class="muted">DOUBLE W, ON FIRE... for points in a row</span>
+                </div>
+                <label class="switch">
+                    <input type="checkbox" name="brainrot_streaks" id="cb-br-streaks" {% if brainrot.streaks %}checked{% endif %}>
+                    <span class="switch-slider"></span>
+                </label>
+            </div>
+            <div class="toggle-row">
+                <div class="toggle-text">
+                    <strong>Miss effects</strong>
+                    <span class="muted">A big L, skull rain and a grey flash on a miss</span>
+                </div>
+                <label class="switch">
+                    <input type="checkbox" name="brainrot_miss" id="cb-br-miss" {% if brainrot.miss %}checked{% endif %}>
+                    <span class="switch-slider"></span>
+                </label>
+            </div>
+            <div class="toggle-row">
+                <div class="toggle-text">
+                    <strong>67 round chaos</strong>
+                    <span class="muted">6s and 7s fly out of the hands on every rep</span>
+                </div>
+                <label class="switch">
+                    <input type="checkbox" name="brainrot_flap" id="cb-br-flap" {% if brainrot.flap %}checked{% endif %}>
+                    <span class="switch-slider"></span>
+                </label>
+            </div>
+            <div class="toggle-row">
+                <div class="toggle-text">
+                    <strong>Results titles</strong>
+                    <span class="muted">A title on the results screen, from NPC to Aura Farmer</span>
+                </div>
+                <label class="switch">
+                    <input type="checkbox" name="brainrot_titles" id="cb-br-titles" {% if brainrot.titles %}checked{% endif %}>
+                    <span class="switch-slider"></span>
+                </label>
+            </div>
+
             <button type="submit" class="btn btn-primary btn-block">Save Settings</button>
         </form>
     </aside>
@@ -181,6 +262,7 @@
     <div id="focus-msg" class="focus-msg" hidden>Click this window to regain focus</div>
     <div id="toast" class="toast" role="status"></div>
 
+    <script src="/static/js/brainrot.js"></script>
     <script src="/static/js/leaderboard.js"></script>
     <script src="/static/js/leaderboard-admin.js"></script>
     <script src="/static/js/game.js"></script>

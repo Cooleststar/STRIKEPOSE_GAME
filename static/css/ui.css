@@ -352,23 +352,26 @@ body {
 .hud-points { color: #6fa8ff; }
 .hud-ready { color: var(--accent); }
 
-/* Photo strip, right edge (newest at the bottom; oldest removed when full) */
+/* Photo row along the bottom, anchored bottom-right: newest on the far right,
+   the leftmost (oldest) one is removed when the row is full */
 .photo-strip {
     position: fixed;
-    top: 16px;
+    left: 16px;
     right: 16px;
     bottom: 16px;
     z-index: 10;
     display: flex;
-    flex-direction: column;
+    flex-direction: row;
+    justify-content: flex-end;
+    align-items: flex-end;
     gap: 8px;
     overflow: hidden;
     pointer-events: none;
 }
 
 .photo-strip img {
-    width: clamp(110px, 13vw, 210px);
-    height: auto;
+    height: clamp(70px, 14vh, 170px);
+    width: auto;
     flex-shrink: 0;
     border: 2px solid rgba(255, 255, 255, 0.85);
     border-radius: 6px;
@@ -894,9 +897,131 @@ body {
     white-space: nowrap;
 }
 
-/* Narrow screens: photos below the status text */
-@media (max-width: 700px) {
-    .photo-strip { top: 130px; }
+/* ---------- 67 round ---------- */
+
+/* Small "Ns left" pill at the top */
+.flap-pill {
+    padding: 6px 18px;
+    border-radius: 999px;
+    background: rgba(12, 13, 15, 0.6);
+    border: 1px solid var(--border);
+    font-size: clamp(1rem, 1.6vw, 1.5rem);
+    font-weight: 800;
+    white-space: nowrap;
+}
+
+/* Big 3-2-1 before the reps start counting */
+.flap-ready {
+    position: fixed;
+    inset: 0;
+    z-index: 12;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+    text-align: center;
+}
+
+.flap-ready-count {
+    font-size: clamp(6rem, 18vw, 14rem);
+    font-weight: 900;
+    line-height: 1;
+    color: var(--accent);
+    animation: flap-pop 1s ease-out infinite;
+}
+
+.flap-ready-caption {
+    font-size: clamp(1.4rem, 3vw, 2.6rem);
+    font-weight: 900;
+    letter-spacing: 1px;
+}
+
+@keyframes flap-pop {
+    from { transform: scale(1.25); opacity: 0.4; }
+    30% { transform: scale(1); opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .flap-ready-count { animation: none; }
+}
+
+/* Large reps number at the bottom centre */
+.flap-reps {
+    position: fixed;
+    left: 50%;
+    bottom: 24px;
+    transform: translateX(-50%);
+    z-index: 12;
+    font-size: clamp(3rem, 8vw, 6.5rem);
+    font-weight: 900;
+    line-height: 1;
+    color: #fff;
+    white-space: nowrap;
+    pointer-events: none;
+    padding: 10px 28px 12px;
+    border-radius: 24px;
+    background: rgba(12, 13, 15, 0.6);
+    border: 1px solid var(--border);
+}
+
+.flap-reps-target {
+    font-size: 0.45em;
+    color: #c9ccd2;
+}
+
+.flap-reps.is-passed {
+    color: var(--accent);
+}
+
+/* ---------- Brainrot mode effects ---------- */
+
+.fx-layer {
+    position: fixed;
+    inset: 0;
+    z-index: 30;  /* above the HUD and cards, below the settings panel and pop-ups */
+    overflow: hidden;
+    pointer-events: none;
+}
+
+.fx {
+    position: absolute;
+    left: 0;
+    top: 0;
+    line-height: 1;
+    white-space: nowrap;
+    will-change: transform, opacity;
+    user-select: none;
+}
+
+.fx-word {
+    font-size: clamp(3rem, 9vw, 9rem);
+    font-weight: 900;
+    letter-spacing: 2px;
+    -webkit-text-stroke: 3px #000;
+    paint-order: stroke fill;
+}
+
+.fx-word-hit { color: #ffe14d; }
+.fx-word-streak { color: #ff4fd8; font-size: clamp(2.6rem, 7vw, 7rem); }
+.fx-word-miss { color: #ff4646; font-size: clamp(5rem, 16vw, 16rem); }
+
+.fx-digit {
+    font-weight: 900;
+    color: var(--accent);
+    -webkit-text-stroke: 3px #000;
+    paint-order: stroke fill;
+}
+
+.res-title {
+    margin-top: -6px;
+    font-size: 1.3rem;
+    font-weight: 900;
+    color: #ffd34d;
+}
+
+.res-title:empty {
+    display: none;
 }
 
 @media (max-width: 520px) {

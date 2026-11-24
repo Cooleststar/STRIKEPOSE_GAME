@@ -86,6 +86,7 @@ document.addEventListener("DOMContentLoaded", () => {
         cardResults.hidden = next !== "finished";
         hudCountdown.hidden = next !== "countdown";
         hudPlaying.hidden = next !== "playing";
+        showFlap("pose");  // 67 overlays only while playing; the poll shows them again
         dim.classList.toggle("active", next !== "playing" && next !== "countdown");
 
         const running = next === "playing" || next === "countdown";
@@ -201,16 +202,17 @@ document.addEventListener("DOMContentLoaded", () => {
     // ---------- Results ----------
 
     function clearResults() {
-        ["res-name", "res-score", "res-rank", "res-best"].forEach(id => { $(id).textContent = ""; });
+        ["res-name", "res-score", "res-title", "res-rank", "res-best"].forEach(id => { $(id).textContent = ""; });
         $("res-best").classList.remove("is-new-best");
         boardResults.setOwnName("");
     }
 
-    function finishRound(points) {
+    function finishRound(points, total) {
         const mine = ownRound;
         ownRound = false;
         clearResults();
         $("res-score").textContent = points;
+        $("res-title").textContent = Brainrot.title(points, total);
         // Retry = same player again, so it needs the leaderboard and a name confirmed on this screen
         $("retry-btn").hidden = !leaderboardOn || !playerName;
         setPhase("finished");
@@ -259,31 +261,97 @@ document.addEventListener("DOMContentLoaded", () => {
         const img = document.createElement("img");
         img.src = "/api/photo/" + index;
         img.alt = "Correct pose " + (index + 1);
-        img.onload = () => {
-            while (photoStrip.scrollHeight > photoStrip.clientHeight && photoStrip.children.length > 1) {
-                photoStrip.removeChild(photoStrip.firstChild);
-            }
-        };
-        photoStrip.appendChild(img);
+        img.onload = trimPhotos;
+        photoStrip.appendChild(img);  // newest on the far right
     }
+
+    // Removes the leftmost (oldest) photos until the row fits the screen width.
+    // (The row is right-aligned, so overflow is on the left where scrollWidth can't see it: add up widths instead.)
+    function trimPhotos() {
+        const gap = parseFloat(getComputedStyle(photoStrip).columnGap) || 0;
+        const rowWidth = () => [...photoStrip.children].reduce((w, img) => w + img.offsetWidth, 0) +
+            gap * Math.max(0, photoStrip.children.length - 1);
+        while (photoStrip.children.length > 1 && rowWidth() > photoStrip.clientWidth) {
+            photoStrip.removeChild(photoStrip.firstChild);
+        }
+    }
+    window.addEventListener("resize", trimPhotos);
 
     function clearPhotos() {
         trackedPhotoCount = 0;
         photoStrip.innerHTML = "";
     }
 
+    // 67 round overlays: big 3-2-1, then a small time pill at the top and the reps at the bottom
+    function showFlap(mode, data) {
+        const flapping = phase === "playing" && mode !== "pose";
+        hudPlaying.hidden = phase !== "playing" || flapping;
+        $("flap-ready").hidden = !(phase === "playing" && mode === "flap_ready");
+        $("hud-flap-time").hidden = !(phase === "playing" && mode === "flap");
+        $("flap-reps").hidden = !(phase === "playing" && mode === "flap");
+        if (!flapping || !data) return;
+        $("flap-ready-count").textContent = data.flap_ready_left;
+        $("hud-flap-time").textContent = `${data.flap_time_left}s left`;
+        $("flap-reps-count").textContent = data.flap_reps;
+        $("flap-reps-target").textContent = ` / ${data.flap_target}`;
+        $("flap-reps").classList.toggle("is-passed", data.flap_reps >= data.flap_target);
+    }
+
+    // ---------- Brainrot: turn changes in the game state into effects ----------
+
+    let lastRoundsLeft = null, lastPoints = 0, streak = 0, lastFlapReps = 0;
+
+    function resetTracking(data) {
+        lastRoundsLeft = data.rounds_left;
+        lastPoints = data.points;
+        streak = 0;
+        lastFlapReps = 0;
+    }
+
+    // Feed coordinates (0-1) -> screen pixels; the feed keeps its aspect ratio inside the window
+    function feedToScreen([x, y]) {
+        const r = feed.getBoundingClientRect();
+        const nw = feed.naturalWidth || 16, nh = feed.naturalHeight || 9;
+        const scale = Math.min(r.width / nw, r.height / nh);
+        const w = nw * scale, h = nh * scale;
+        return [r.left + (r.width - w) / 2 + x * w, r.top + (r.height - h) / 2 + y * h];
+    }
+
+    function trackEffects(data) {
+        if (lastRoundsLeft === null) return resetTracking(data);
+        if (data.rounds_left < lastRoundsLeft) {  // a round was just scored
+            if (data.points > lastPoints) Brainrot.hit(++streak);
+            else { streak = 0; Brainrot.miss(); }
+        }
+        if (data.round_mode === "flap") {
+            const reps = data.flap_reps;
+            if (reps > lastFlapReps) {
+                Brainrot.flapReps(reps - lastFlapReps, (data.flap_wrists || []).map(feedToScreen));
+                if (lastFlapReps < data.flap_target && reps >= data.flap_target) Brainrot.auraFarmed();
+            }
+            lastFlapReps = reps;
+        } else {
+            lastFlapReps = 0;
+        }
+        lastRoundsLeft = data.rounds_left;
+        lastPoints = data.points;
+    }
+
     function updateUI(data) {
+        Brainrot.setEnabled(data.brainrot);
         if (typeof data.leaderboard_enabled === "boolean" && data.leaderboard_enabled !== leaderboardOn) {
             setLeaderboardOn(data.leaderboard_enabled);
         }
         if (data.state === "playing") {
             awaitingStart = false;
-            if (phase !== "playing") setPhase("playing");  // also when another screen started it
+            if (phase !== "playing") { setPhase("playing"); resetTracking(data); }  // also when another screen started it
+            else trackEffects(data);
             $("hud-rounds").textContent = `Left: ${data.rounds_left}`;
             $("hud-pose").textContent = `${data.next_pose.toUpperCase()}: ${data.countdown}s`;
             $("hud-points").textContent = `Points: ${data.points}`;
+            showFlap(data.round_mode || "pose", data);
         } else if (phase === "playing" && !awaitingStart) {
-            if (data.state === "game_over") finishRound(data.points);
+            if (data.state === "game_over") { trackEffects(data); finishRound(data.points, data.rounds_total); }
             else { ownRound = false; setPhase("waiting"); }  // stopped from another screen
         }
 

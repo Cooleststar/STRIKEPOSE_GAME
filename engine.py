@@ -1,4 +1,6 @@
 import base64
+import math
+import threading
 import cv2
 import time
 import numpy as np
@@ -9,6 +11,7 @@ from utils import (
     normalize_landmarks, blink_screen, draw_bold_text
 )
 from player_tracker import PlayerTracker
+from flap_counter import FlapCounter
 
 # Pose classifier. Change MODEL_VERSION to switch models (and back):
 #   1: the original model (raw landmark positions)
@@ -27,6 +30,33 @@ LABEL_MAP_V3 = {**LABEL_MAP_V2, "T-Pose": 6}
 # Poses the model knows but that are never asked for as a target.
 # "Pose" is the model's "none of the others" answer: it stops wrong poses from being matched to a target.
 NON_TARGET_POSES = {"Pose"}
+
+# Brainrot mode: over-the-top visual effects in the browser (static/js/brainrot.js), each one switchable in settings
+BRAINROT_EFFECTS = ("burst", "shake", "streaks", "miss", "flap", "titles")
+
+# The "67" round. Change SIXTY_SEVEN_MODE to switch (and back):
+#   "flap": a timed round where the player flaps their forearms; reps are counted (flap_counter.py)
+#           and the round is passed with at least flap_target reps
+#   "pose": the original static 67 pose, judged by the classifier like every other pose
+SIXTY_SEVEN_MODE = "flap"
+FLAP_POSE = "67"
+FLAP_READY_SECONDS = 3        # "3-2-1" before the reps start counting
+FLAP_ARM_COLOR = (255, 0, 0)  # BGR blue
+
+
+def draw_arms(frame_bgr, landmarks):
+    """Shoulder -> elbow -> wrist lines and a dot on each wrist (skips points that aren't visible)."""
+    h, w = frame_bgr.shape[:2]
+    thickness, radius = max(3, int(w / 150)), max(5, int(w / 100))
+    visible = lambda lm: (lm.visibility or 0.0) >= 0.5
+    point = lambda lm: (int(lm.x * w), int(lm.y * h))
+    for shoulder, elbow, wrist in ((11, 13, 15), (12, 14, 16)):
+        arm = [landmarks[shoulder], landmarks[elbow], landmarks[wrist]]
+        for a, b in zip(arm, arm[1:]):
+            if visible(a) and visible(b):
+                cv2.line(frame_bgr, point(a), point(b), FLAP_ARM_COLOR, thickness)
+        if visible(arm[2]):
+            cv2.circle(frame_bgr, point(arm[2]), radius, FLAP_ARM_COLOR, -1)
 
 class PoseGameEngine:
     def __init__(self, videoplayer):
@@ -53,12 +83,30 @@ class PoseGameEngine:
         self.record_time = time.time()
         self.captured_photos = []
 
+        # 67 round (see SIXTY_SEVEN_MODE)
+        self.flap_seconds = 20      # length of the 67 round (settings)
+        self.flap_target = 30       # reps needed to pass it (settings); both arms count
+        self.flap_counter = FlapCounter()
+        self.round_mode = "pose"    # pose | flap_ready | flap
+        self.flap_ready_until = 0.0
+        self.flap_end = 0.0
+        self.flap_reps = 0
+
+        # Several browser tabs each run generate_video_feed(); the game itself must step only once
+        # per camera frame, or reps would be counted once per tab
+        self.step_lock = threading.Lock()
+        self.last_stepped_frame_id = 0
+
         # Visualization settings
         self.show_landmarks = True
         self.show_bbox = True
 
         # Off: no leaderboard on screen, no name entry, and scores are not saved to it
         self.leaderboard_enabled = True
+
+        # Brainrot mode: every effect on by default
+        self.brainrot = {effect: True for effect in BRAINROT_EFFECTS}
+        self.flap_wrists = []  # mirrored wrist positions during a 67 round, for the flying "6"/"7"
 
     def load_classifier(self, version):
         """Loads the pose classifier, its pose names and the preprocessing it was trained with, then sanity-checks it."""
@@ -80,9 +128,13 @@ class PoseGameEngine:
             print(f"WARNING: {model_path} predicts '{empty_frame_pose}' for an empty frame (expected 'Hide')")
         print(f"Pose classifier loaded: {model_path}")
 
-    def update_settings(self, rounds, countdown):
+    def update_settings(self, rounds, countdown, flap_seconds=None, flap_target=None):
         self.rounds_total = rounds
         self.countdown_total = countdown
+        if flap_seconds is not None:
+            self.flap_seconds = flap_seconds
+        if flap_target is not None:
+            self.flap_target = flap_target
 
     def update_poses(self, selected_poses):
         selected_poses = [p for p in (selected_poses or []) if p in self.poses]
@@ -105,10 +157,14 @@ class PoseGameEngine:
         self.incorrect_pose = False
         self.last_time_check = time.time()
         self.captured_photos = []
+        self.round_mode = "pose"
+        self.flap_reps = 0
+        self.last_stepped_frame_id = 0
 
     def reset_game(self):
         self.is_playing = False
         self.is_game_over = False
+        self.round_mode = "pose"
         self.correct_pose = False
         self.incorrect_pose = False
         self.captured_photos = []
@@ -133,7 +189,74 @@ class PoseGameEngine:
             "incorrect_pose": self.incorrect_pose,
             "photo_count": len(self.captured_photos),
             "leaderboard_enabled": self.leaderboard_enabled,
+            "round_mode": self.round_mode,
+            "flap_ready_left": max(0, math.ceil(self.flap_ready_until - time.time())),
+            "flap_time_left": max(0, math.ceil(self.flap_end - time.time())),
+            "flap_reps": self.flap_reps,
+            "flap_target": self.flap_target,
+            "flap_wrists": self.flap_wrists if self.round_mode == "flap" else [],
+            "brainrot": self.brainrot,
         }
+
+    def _finish_round(self, passed, frame):
+        """Scores the round for self.next_pose and moves on to the next pose."""
+        self.count = self.countdown_total
+        self.last_time_check = self.record_time = time.time()
+        self.current_pose = self.next_pose
+        self.rounds_left -= 1
+
+        # Never the same pose twice in a row (unless only one pose is selected)
+        choices = [p for p in self.selected_poses if p != self.current_pose] or self.selected_poses
+        self.next_pose = random.choice(choices)
+
+        if passed:
+            self.correct_pose = True
+            self.points += 1
+        else:
+            self.incorrect_pose = True
+
+        # Photo for the end screen on every correct round (Hide = nobody in view, so skipped)
+        if passed and self.current_pose != "Hide":
+            photo_bgr = cv2.flip(cv2.cvtColor(frame, cv2.COLOR_RGB2BGR), 1)
+            _, photo_buf = cv2.imencode(".jpg", photo_bgr, [cv2.IMWRITE_JPEG_QUALITY, 80])
+            self.captured_photos.append(base64.b64encode(photo_buf).decode("utf-8"))
+
+    def _step_round(self, results, frame):
+        """Advances the current round by one camera frame."""
+        now = time.time()
+
+        # A 67 round starts with its own 3-2-1, then counts reps for flap_seconds
+        if self.round_mode == "pose" and SIXTY_SEVEN_MODE == "flap" and self.next_pose == FLAP_POSE:
+            self.round_mode = "flap_ready"
+            self.flap_ready_until = now + FLAP_READY_SECONDS
+            self.flap_end = self.flap_ready_until + self.flap_seconds
+            self.flap_reps = 0
+        if self.round_mode == "flap_ready":
+            if now >= self.flap_ready_until:
+                self.flap_counter.reset()
+                self.flap_reps = 0
+                self.flap_end = now + self.flap_seconds
+                self.round_mode = "flap"
+            return
+        if self.round_mode == "flap":
+            landmarks = results.pose_landmarks.landmark if results.pose_landmarks else None
+            self.flap_reps += self.flap_counter.process_frame(landmarks, now * 1000)
+            # Wrists as seen on screen (the feed is mirrored), normalised 0-1
+            self.flap_wrists = [[round(1 - landmarks[i].x, 3), round(landmarks[i].y, 3)] for i in (15, 16)
+                                if (landmarks[i].visibility or 0) >= 0.5] if landmarks else []
+            if now >= self.flap_end:
+                self.round_mode = "pose"
+                self._finish_round(self.flap_reps >= self.flap_target, frame)
+            return
+
+        # Normal pose round: count down, then judge the pose with the classifier
+        if now - self.last_time_check >= 1:
+            self.count -= 1
+            self.last_time_check = now
+        if self.count <= 0:
+            landmark_coords = extract_landmarks(results)
+            predicted_pose = predict_pose_v2(landmark_coords, self.label_map, self.classifier, self.feature_fn)
+            self._finish_round(predicted_pose == self.next_pose, frame)
 
     def get_photo(self, index):
         if index < 0 or index >= len(self.captured_photos):
@@ -162,43 +285,27 @@ class PoseGameEngine:
                 show_landmarks=self.show_landmarks,
                 show_bbox=self.show_bbox
             )
+            playing = self.is_playing and not self.is_game_over
+            if playing and self.round_mode != "pose" and results.pose_landmarks:
+                draw_arms(frame_bgr, results.pose_landmarks.landmark)  # before the flip, so it is mirrored too
             frame_bgr = cv2.flip(frame_bgr, 1)
 
-            if self.is_playing and not self.is_game_over:
+            # Only the first tab to see a new camera frame steps the game (frame ids restart at 0
+            # when the stream restarts, hence the second condition)
+            with self.step_lock:
+                last = self.last_stepped_frame_id
+                step = current_frame_id > last or current_frame_id < last - 50
+                if step:
+                    self.last_stepped_frame_id = current_frame_id
+
+            if playing:
                 if self.rounds_left > 0:
                     if self.correct_pose:
                         frame_bgr, self.correct_pose = blink_screen(frame_bgr, 1, self.record_time, self.correct_pose)
                     elif self.incorrect_pose:
                         frame_bgr, self.incorrect_pose = blink_screen(frame_bgr, 2, self.record_time, self.incorrect_pose)
-
-                    if time.time() - self.last_time_check >= 1:
-                        self.count -= 1
-                        self.last_time_check = time.time()
-
-                    if self.count == 0:
-                        self.count = self.countdown_total
-                        self.record_time = time.time()
-                        self.current_pose = self.next_pose
-                        self.rounds_left -= 1
-
-                        # Never the same pose twice in a row (unless only one pose is selected)
-                        choices = [p for p in self.selected_poses if p != self.current_pose] or self.selected_poses
-                        self.next_pose = random.choice(choices)
-
-                        landmark_coords = extract_landmarks(results)
-                        predicted_pose = predict_pose_v2(landmark_coords, self.label_map, self.classifier, self.feature_fn)
-
-                        if predicted_pose == self.current_pose:
-                            self.correct_pose = True
-                            self.points += 1
-                        else:
-                            self.incorrect_pose = True
-
-                        # Photo for the end screen on every correct round (Hide = nobody in view, so skipped)
-                        if predicted_pose == self.current_pose and self.current_pose != "Hide":
-                            photo_bgr = cv2.flip(cv2.cvtColor(frame, cv2.COLOR_RGB2BGR), 1)
-                            _, photo_buf = cv2.imencode(".jpg", photo_bgr, [cv2.IMWRITE_JPEG_QUALITY, 80])
-                            self.captured_photos.append(base64.b64encode(photo_buf).decode("utf-8"))
+                    if step:
+                        self._step_round(results, frame)
 
                 elif self.rounds_left == 0:
                     self.is_game_over = True

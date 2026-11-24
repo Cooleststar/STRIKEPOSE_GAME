@@ -35,10 +35,13 @@ def game():
     return render_template("game.html",
                            rounds=game_engine.rounds_total,
                            countdown=game_engine.countdown_total,
+                           flap_seconds=game_engine.flap_seconds,
+                           flap_target=game_engine.flap_target,
                            resolution=resolution,
                            show_landmarks=game_engine.show_landmarks,
                            show_bbox=game_engine.show_bbox,
                            leaderboard_enabled=game_engine.leaderboard_enabled,
+                           brainrot=game_engine.brainrot,
                            max_rounds=leaderboard.MAX_SCORE,
                            all_poses=game_engine.poses,
                            selected_poses=game_engine.selected_poses)
@@ -121,7 +124,10 @@ def submit_settings():
         # Rounds capped so a score always fits the leaderboard's range
         rounds = max(1, min(int(request.form.get("rounds", 10)), leaderboard.MAX_SCORE))
         countdown = int(request.form.get("countdown", 5))
-        game_engine.update_settings(rounds, countdown)
+        # 67 round: length in seconds and reps needed to pass
+        flap_seconds = max(5, min(int(request.form.get("flap_seconds", game_engine.flap_seconds)), 120))
+        flap_target = max(1, min(int(request.form.get("flap_target", game_engine.flap_target)), 400))
+        game_engine.update_settings(rounds, countdown, flap_seconds, flap_target)
 
         # Handle resolution change
         resolution = request.form.get("resolution", "")
@@ -145,6 +151,10 @@ def submit_settings():
         log_info(f"Visual settings: landmarks={show_landmarks}, bbox={show_bbox}")
 
         game_engine.leaderboard_enabled = request.form.get("leaderboard_enabled") == "on"
+
+        # Brainrot mode: one switch per effect
+        game_engine.brainrot = {effect: request.form.get(f"brainrot_{effect}") == "on"
+                                for effect in game_engine.brainrot}
         log_info(f"Leaderboard enabled: {game_engine.leaderboard_enabled}")
 
         return jsonify({"message": "Settings updated"}), 200
