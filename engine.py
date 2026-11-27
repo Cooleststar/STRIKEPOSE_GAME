@@ -34,6 +34,9 @@ NON_TARGET_POSES = {"Pose"}
 # Brainrot mode: over-the-top visual effects in the browser (static/js/brainrot.js), each one switchable in settings
 BRAINROT_EFFECTS = ("burst", "shake", "streaks", "miss", "flap", "arcade")
 
+# Logos that can go in the photo strip footer (files in static/images, see static/js/strip-layout.js)
+STRIP_LOGOS = ("11", "army", "fusion")
+
 # The "67" round. Change SIXTY_SEVEN_MODE to switch (and back):
 #   "flap": a timed round where the player flaps their forearms; reps are counted (flap_counter.py)
 #           and the round is passed with at least flap_target reps
@@ -82,6 +85,7 @@ class PoseGameEngine:
         self.last_time_check = time.time()
         self.record_time = time.time()
         self.captured_photos = []
+        self.captured_poses = []  # pose name for each photo
 
         # 67 round (see SIXTY_SEVEN_MODE)
         self.flap_seconds = 20      # length of the 67 round (settings)
@@ -109,6 +113,13 @@ class PoseGameEngine:
 
         # Demo photo of the target pose in the top-right corner (settings)
         self.show_pose_demo = True
+
+        # Photo gallery: upload each game's photo strip to ImgBB for a QR code (needs a key), and the
+        # logos drawn in the strip footer
+        self.online_mode = True
+        self.strip_logos = {logo: True for logo in STRIP_LOGOS}
+        # Show the strip + QR on the results card (off = just the score and leaderboard; still saved)
+        self.show_result_photo = True
 
         # Brainrot mode: every effect on by default
         self.brainrot = {effect: True for effect in BRAINROT_EFFECTS}
@@ -163,6 +174,7 @@ class PoseGameEngine:
         self.incorrect_pose = False
         self.last_time_check = time.time()
         self.captured_photos = []
+        self.captured_poses = []  # pose name for each photo
         self.round_mode = "pose"
         self.flap_reps = 0
         self.last_stepped_frame_id = 0
@@ -174,6 +186,7 @@ class PoseGameEngine:
         self.correct_pose = False
         self.incorrect_pose = False
         self.captured_photos = []
+        self.captured_poses = []  # pose name for each photo
 
     def get_game_state(self):
         """Return current game state as a dict for the frontend to consume."""
@@ -194,6 +207,10 @@ class PoseGameEngine:
             "correct_pose": self.correct_pose,
             "incorrect_pose": self.incorrect_pose,
             "photo_count": len(self.captured_photos),
+            "photo_poses": list(self.captured_poses),
+            "online_mode": self.online_mode,
+            "show_result_photo": self.show_result_photo,
+            "strip_logos": self.strip_logos,
             "leaderboard_enabled": self.leaderboard_enabled,
             "round_mode": self.round_mode,
             "flap_ready_left": max(0, math.ceil(self.flap_ready_until - time.time())),
@@ -228,6 +245,7 @@ class PoseGameEngine:
             photo_bgr = cv2.flip(cv2.cvtColor(frame, cv2.COLOR_RGB2BGR), 1)
             _, photo_buf = cv2.imencode(".jpg", photo_bgr, [cv2.IMWRITE_JPEG_QUALITY, 80])
             self.captured_photos.append(base64.b64encode(photo_buf).decode("utf-8"))
+            self.captured_poses.append(self.current_pose)
 
     def _step_round(self, results, frame):
         """Advances the current round by one camera frame."""

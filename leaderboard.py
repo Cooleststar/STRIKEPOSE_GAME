@@ -99,6 +99,49 @@ def is_name_available(name):
     return all(name_key(e["name"]) != key for e in all_entries())
 
 
+SUGGESTION_ENDINGS = ("_67", "_x", "_pro", "_goat")
+
+
+def suggest_names(name, taken_keys, count=3):
+    """Up to `count` free names based on `name`: name2, name3, ... then name_67, name_x, ...
+    Each is cut so the result still fits in MAX_NAME_LENGTH."""
+    base = clean_name(name)
+    if not base:
+        return []
+
+    def fit(ending):
+        return base[:MAX_NAME_LENGTH - len(ending)].rstrip() + ending
+
+    candidates = [fit(str(n)) for n in range(2, 10)]
+    candidates[2:2] = [fit(e) for e in SUGGESTION_ENDINGS]  # name2, name3, then the fun ones, then name4...
+    picks, used = [], set(taken_keys)
+    for c in candidates:
+        if name_key(c) not in used:
+            picks.append(c)
+            used.add(name_key(c))
+            if len(picks) == count:
+                break
+    return picks
+
+
+def name_info(name):
+    """For the name screen. A free name gives {"available": True}. A taken one also gives the stored
+    spelling, that player's best score and a few free names to pick instead."""
+    key = name_key(name)
+    if not key:
+        return {"available": False}
+    entries = all_entries()
+    entry = next((e for e in entries if name_key(e["name"]) == key), None)
+    if entry is None:
+        return {"available": True}
+    return {
+        "available": False,
+        "name": entry["name"],
+        "best": entry["score"],
+        "suggestions": suggest_names(entry["name"], {name_key(e["name"]) for e in entries}),
+    }
+
+
 def submit(score, name):
     """Records a round. Never rejects a known name: it raises that player's best if this score is higher."""
     score = _valid_score(score)

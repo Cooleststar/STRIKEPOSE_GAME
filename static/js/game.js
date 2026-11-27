@@ -105,6 +105,7 @@ document.addEventListener("DOMContentLoaded", () => {
     // Start / Play: ask for a name, or (leaderboard off) go straight to the countdown
     function goToNaming() {
         if (!leaderboardOn) return startCountdown();
+        clearPhotos();  // a new game is starting: the last game's snapshots go
         setPhase("naming");
         nameInput.value = playerName;  // a new player can change it
         checkName();
@@ -114,16 +115,47 @@ document.addEventListener("DOMContentLoaded", () => {
 
     // ---------- Naming: live "is this name free?" check ----------
 
-    let nameStatus = "empty";  // empty | checking | available | taken | error
+    let nameStatus = "empty";  // empty | checking | available | taken | mine | error
     let checkSeq = 0;          // only the latest request's answer is applied
     let checkTimer = null;
+    let takenInfo = null;      // {name, best, suggestions} for the taken name on screen
+
+    const nameTaken = $("name-taken");
+    const nameSuggest = $("name-suggest");
 
     function setNameStatus(status, message = "") {
         nameStatus = status;
         nameInput.classList.toggle("is-taken", status === "taken");
+        nameMsg.classList.toggle("is-ok", status === "mine");
         nameMsg.textContent = message;
-        beginBtn.disabled = status !== "available";
+        nameTaken.hidden = status !== "taken";
+        beginBtn.disabled = status !== "available" && status !== "mine";
     }
+
+    // A name already on the board: offer "That's me" plus a few free names to tap
+    function showTaken(info) {
+        takenInfo = info;
+        setNameStatus("taken", `"${info.name}" is on the board – best ${info.best}`);
+        nameSuggest.replaceChildren(...(info.suggestions || []).map(s => {
+            const chip = document.createElement("button");
+            chip.type = "button";
+            chip.className = "btn name-chip";
+            chip.textContent = s;
+            chip.addEventListener("click", () => {
+                nameInput.value = s;
+                checkName();
+                nameInput.focus();
+            });
+            return chip;
+        }));
+    }
+
+    $("name-mine-btn").addEventListener("click", () => {
+        if (nameStatus !== "taken" || !takenInfo) return;
+        nameInput.value = takenInfo.name;
+        setNameStatus("mine", `Welcome back! Beat your best of ${takenInfo.best}`);
+        beginBtn.focus();
+    });
 
     function checkName() {
         clearTimeout(checkTimer);
@@ -141,6 +173,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 .then(data => {
                     if (seq !== checkSeq) return;
                     if (data.available) setNameStatus("available");
+                    else if (data.name) showTaken(data);
                     else setNameStatus("taken", "That name is already taken - try another");
                 })
                 .catch(() => { if (seq === checkSeq) setNameStatus("error", "Could not reach the server"); });
@@ -148,7 +181,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     function begin() {
-        if (phase !== "naming" || nameStatus !== "available") return;
+        if (phase !== "naming" || (nameStatus !== "available" && nameStatus !== "mine")) return;
         playerName = nameInput.value.trim().slice(0, Leaderboard.MAX_NAME_LENGTH);
         nameInput.blur();
         startCountdown();
@@ -207,12 +240,119 @@ document.addEventListener("DOMContentLoaded", () => {
         ["res-name", "res-score", "res-rank", "res-best"].forEach(id => { $(id).textContent = ""; });
         $("res-best").classList.remove("is-new-best");
         boardResults.setOwnName("");
+        stripSeq++;  // a strip still saving for the last game must not write into the next results
+        $("res-photo").hidden = true;
+        $("res-photo-qr").hidden = true;
+        $("res-photo-qr").replaceChildren();
+        $("res-photo-strip").hidden = true;
+        $("res-photo-strip").removeAttribute("src");
     }
 
-    function finishRound(points, total) {
+    function showStripImage(seq, canvas) {
+        if (seq !== stripSeq) return;
+        const img = $("res-photo-strip");
+        img.src = canvas.toDataURL("image/jpeg", 0.85);
+        img.hidden = false;
+    }
+
+    // ---------- Photo strip for the gallery (one per game) ----------
+
+    let stripSeq = 0;
+
+    function setStripStatus(seq, message, isError = false) {
+        if (seq !== stripSeq) return;
+        $("res-photo").hidden = false;
+        $("res-photo-msg").textContent = message;
+        $("res-photo-msg").classList.toggle("is-error", isError);
+    }
+
+    function blobToDataUrl(blob) {
+        return new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(reader.result);
+            reader.onerror = () => reject(reader.error);
+            reader.readAsDataURL(blob);
+        });
+    }
+
+    function fetchJson(url, options = {}, timeoutMs = 15000) {
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+        return fetch(url, { ...options, signal: ctrl.signal })
+            .then(res => res.json().catch(() => ({})).then(data => {
+                if (!res.ok) throw new Error(data.message || `Server error ${res.status}`);
+                return data;
+            }))
+            .catch(err => { throw err.name === "AbortError" ? new Error("Timed out") : err; })
+            .finally(() => clearTimeout(timer));
+    }
+
+    const jsonPost = (url, body, timeoutMs) => fetchJson(url, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+    }, timeoutMs);
+
+    // Builds the strip from this game's snapshots, uploads it to ImgBB for a QR (online mode + key),
+    // then saves it to the backend for the gallery. Only the screen that started the game does this.
+    async function saveStrip(data, points, total, name) {
+        const count = data.photo_count || 0;
+        if (!count) return;
+        const seq = stripSeq;
+        const timestamp = Date.now();
+        setStripStatus(seq, "Saving photo…");
+        try {
+            const blobs = await Promise.all([...Array(Math.min(count, StripLayout.MAX_PHOTOS)).keys()].map(i =>
+                fetch("/api/photo/" + i).then(r => { if (!r.ok) throw new Error("Photo missing"); return r.blob(); })));
+            const stripPhotos = await Promise.all(blobs.map(blobToDataUrl));
+            const layout = {
+                poses: (data.photo_poses || []).slice(0, stripPhotos.length),
+                bg: "#ffffff",
+                name: name || "",
+                score: points,
+                total,
+                timestamp,
+                logos: { ...(data.strip_logos || {}) },
+            };
+            const { canvas, qrBox } = await StripLayout.draw({ photos: stripPhotos, ...layout });
+            showStripImage(seq, canvas);  // shown straight away; replaced by the version with the QR below
+
+            let url = "";
+            let note = "";
+            if (data.online_mode) {
+                const { configured } = await fetchJson("/settings/imgbb");
+                if (!configured) {
+                    note = "Saved offline – no ImgBB key set";
+                } else {
+                    setStripStatus(seq, "Uploading photo…");
+                    try {
+                        const plain = canvas.toDataURL("image/jpeg", 0.92);  // before the QR exists
+                        url = (await jsonPost("/imgbb/upload", { image: plain }, 35000)).url;
+                        StripLayout.drawQr(canvas, qrBox, url);
+                        showStripImage(seq, canvas);
+                    } catch (err) {
+                        note = `Saved offline – upload failed (${err.message})`;
+                    }
+                }
+            }
+            await jsonPost("/save", { image: canvas.toDataURL("image/jpeg", 0.92), url, stripPhotos, ...layout }, 30000);
+            if (url) {
+                if (seq !== stripSeq) return;
+                const qrEl = $("res-photo-qr");
+                qrEl.replaceChildren(StripLayout.qrCanvas(url, 280));
+                qrEl.hidden = false;
+                setStripStatus(seq, "Scan to download your photo");
+            } else {
+                setStripStatus(seq, note || "Photo saved to the gallery");
+            }
+        } catch (err) {
+            setStripStatus(seq, `Photo not saved: ${err.message}`, true);
+        }
+    }
+
+    function finishRound(points, total, data = {}) {
         const mine = ownRound;
         ownRound = false;
         clearResults();
+        if (mine) saveStrip(data, points, total, leaderboardOn ? playerName : "");
         $("res-score").textContent = points;
         // Retry = same player again, so it needs the leaderboard and a name confirmed on this screen
         $("retry-btn").hidden = !leaderboardOn || !playerName;
@@ -263,11 +403,11 @@ document.addEventListener("DOMContentLoaded", () => {
         img.src = "/api/photo/" + index;
         img.alt = "Correct pose " + (index + 1);
         img.onload = trimPhotos;
-        photoStrip.appendChild(img);  // newest on the far right
+        photoStrip.appendChild(img);  // left to right: first photo on the left, newest on the right
     }
 
     // Removes the leftmost (oldest) photos until the row fits the screen width.
-    // (The row is right-aligned, so overflow is on the left where scrollWidth can't see it: add up widths instead.)
+    // (Widths are added up rather than using scrollWidth, which the row's overflow:hidden makes unreliable.)
     function trimPhotos() {
         const gap = parseFloat(getComputedStyle(photoStrip).columnGap) || 0;
         const rowWidth = () => [...photoStrip.children].reduce((w, img) => w + img.offsetWidth, 0) +
@@ -340,6 +480,9 @@ document.addEventListener("DOMContentLoaded", () => {
 
     function updateUI(data) {
         Brainrot.setEnabled(data.brainrot);
+        if (typeof data.show_result_photo === "boolean") {
+            document.body.classList.toggle("no-result-photo", !data.show_result_photo);  // strip + QR on the results card
+        }
         PoseDemo.update(phase, data);
         if (typeof data.leaderboard_enabled === "boolean" && data.leaderboard_enabled !== leaderboardOn) {
             setLeaderboardOn(data.leaderboard_enabled);
@@ -355,14 +498,16 @@ document.addEventListener("DOMContentLoaded", () => {
             if (data.round_mode === "flap") Brainrot.arcade(data);
             else Brainrot.arcadeStop();  // the flapping timer just ended (stamps TIME!) or isn't running
         } else if (phase === "playing" && !awaitingStart) {
-            if (data.state === "game_over") { trackEffects(data); finishRound(data.points, data.rounds_total); }
+            if (data.state === "game_over") { trackEffects(data); finishRound(data.points, data.rounds_total, data); }
             else { ownRound = false; setPhase("waiting"); }  // stopped from another screen
         }
 
         if (data.correct_pose) flash(flashCorrect);
         if (data.incorrect_pose) flash(flashIncorrect);
 
-        if (typeof data.photo_count === "number") {
+        // While a new game is being set up (name, 3-2-1) the server still holds the last game's photos:
+        // keep the row empty until the new game is actually running
+        if (typeof data.photo_count === "number" && phase !== "naming" && phase !== "countdown") {
             if (data.photo_count < trackedPhotoCount) clearPhotos();
             for (let i = trackedPhotoCount; i < data.photo_count; i++) addPhoto(i);
             trackedPhotoCount = data.photo_count;
@@ -414,6 +559,34 @@ document.addEventListener("DOMContentLoaded", () => {
         $(id).addEventListener("change", () => { $("overlay-warning").hidden = true; }));
 
     let savedResolution = $("resolution").value;
+
+    // ImgBB key: sent to the backend on its own (it has no form name), never read back
+    function showKeyStatus(configured) {
+        const el = $("imgbb-status");
+        el.textContent = configured ? "Key saved ✓" : "No key set";
+        el.classList.toggle("is-set", configured);
+    }
+
+    function refreshKeyStatus() {
+        fetchJson("/settings/imgbb").then(d => showKeyStatus(d.configured)).catch(() => { $("imgbb-status").textContent = ""; });
+    }
+
+    function saveKey() {
+        const input = $("imgbb-key");
+        jsonPost("/settings/imgbb", { key: input.value.trim() })
+            .then(d => {
+                input.value = "";
+                showKeyStatus(d.configured);
+                showToast(d.configured ? "ImgBB key saved" : "ImgBB key removed", "success");
+            })
+            .catch(err => showToast(err.message || "Could not save the key", "error"));
+    }
+
+    $("imgbb-save").addEventListener("click", saveKey);
+    $("imgbb-key").addEventListener("keydown", e => {
+        if (e.key === "Enter") { e.preventDefault(); saveKey(); }  // not the whole settings form
+    });
+    refreshKeyStatus();
 
     form.addEventListener("submit", e => {
         e.preventDefault();

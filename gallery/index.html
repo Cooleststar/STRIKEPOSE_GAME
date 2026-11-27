@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Photobooth Gallery</title>
+    <link rel="icon" href="/favicon.ico">
+    <link rel="stylesheet" href="gallery.css">
+</head>
+<body>
+    <div id="banner" class="banner" role="alert" hidden>
+        <span id="banner-text"></span>
+        <button id="banner-close" class="banner-close" type="button" aria-label="Dismiss">&times;</button>
+    </div>
+
+    <section id="connect-screen" class="connect-screen">
+        <div class="connect-card">
+            <h1>Photobooth Gallery</h1>
+            <p class="muted">Enter the IP address of the photobooth PC</p>
+            <form id="connect-form" class="connect-form">
+                <input id="ip-input" class="input" type="text" placeholder="192.168.1.x" value="localhost"
+                       autocomplete="off" spellcheck="false" aria-label="IP address">
+                <button id="connect-btn" class="btn btn-primary" type="submit">Connect</button>
+            </form>
+            <p id="connect-error" class="connect-error" hidden></p>
+        </div>
+    </section>
+
+    <section id="gallery-screen" class="gallery-screen" hidden>
+        <header class="topbar">
+            <button id="change-server" class="btn btn-ghost" type="button">&larr; Change server</button>
+            <div class="title">
+                <h1>Your Photos</h1>
+                <span id="count" class="muted"></span>
+            </div>
+            <div class="topbar-right">
+                <span id="status-badge" class="badge"></span>
+                <button id="theme-toggle" class="btn btn-ghost theme-toggle" type="button" aria-label="Switch light or dark mode"></button>
+            </div>
+        </header>
+
+        <main id="layout" class="layout">
+            <nav id="filmstrip" class="filmstrip" aria-label="Photos"></nav>
+
+            <div class="stage">
+                <img id="preview" class="preview" alt="Selected photo">
+                <div id="busy" class="busy" hidden><span class="spinner"></span>Updating colour…</div>
+                <div id="empty" class="empty" hidden>No photos yet. Photos appear here after they are taken.</div>
+            </div>
+
+            <aside id="side" class="side">
+                <div class="panel qr-card">
+                    <div id="qr-wrap" class="qr-wrap">
+                        <button id="qr-button" class="qr-button" type="button" aria-label="Enlarge the QR code"></button>
+                        <div id="qr-offline" class="qr-offline" hidden>Saved offline — no QR</div>
+                    </div>
+                    <div id="qr-text">
+                        <div class="qr-caption">Scan to download</div>
+                        <div class="muted qr-hint">Tap the code to enlarge it</div>
+                    </div>
+                </div>
+                <div class="panel">
+                    <h2>Background</h2>
+                    <div id="swatches" class="swatches"></div>
+                </div>
+                <div class="panel">
+                    <h2>Taken</h2>
+                    <div id="taken" class="taken"></div>
+                </div>
+                <div class="panel actions">
+                    <button id="download-btn" class="btn btn-primary" type="button">Download</button>
+                    <button id="delete-btn" class="btn btn-danger" type="button">Delete</button>
+                </div>
+            </aside>
+        </main>
+    </section>
+
+    <div id="qr-overlay" class="qr-overlay" hidden>
+        <div id="qr-big" class="qr-big"></div>
+        <p>Scan to download · tap anywhere to close</p>
+    </div>
+
+    <script src="shared/qrcode.js"></script>
+    <script src="shared/strip-layout.js"></script>
+    <script src="gallery.js"></script>
+</body>
+</html>

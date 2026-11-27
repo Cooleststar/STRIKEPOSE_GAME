@@ -11,10 +11,13 @@ from engine import PoseGameEngine
 import camera_config
 import leaderboard
 import pose_demos
+import photo_gallery
+from engine import STRIP_LOGOS
 
 app = Flask(__name__)
 CORS(app)
 sock = Sock(app)
+app.register_blueprint(photo_gallery.bp)  # /save, /photos, /settings/imgbb ... for the gallery
 
 init_logger()
 
@@ -45,6 +48,9 @@ def game():
                            brainrot=game_engine.brainrot,
                            save_photos=game_engine.save_photos,
                            show_pose_demo=game_engine.show_pose_demo,
+                           online_mode=game_engine.online_mode,
+                           show_result_photo=game_engine.show_result_photo,
+                           strip_logos=game_engine.strip_logos,
                            pose_demo_info={"pose_slugs": pose_demos.POSE_SLUGS,
                                            "instructions": pose_demos.INSTRUCTIONS},
                            max_rounds=leaderboard.MAX_SCORE,
@@ -158,6 +164,9 @@ def submit_settings():
         game_engine.leaderboard_enabled = request.form.get("leaderboard_enabled") == "on"
         game_engine.save_photos = request.form.get("save_photos") == "on"
         game_engine.show_pose_demo = request.form.get("show_pose_demo") == "on"
+        game_engine.online_mode = request.form.get("online_mode") == "on"
+        game_engine.show_result_photo = request.form.get("show_result_photo") == "on"
+        game_engine.strip_logos = {logo: request.form.get(f"strip_logo_{logo}") == "on" for logo in STRIP_LOGOS}
 
         # Brainrot mode: one switch per effect
         game_engine.brainrot = {effect: request.form.get(f"brainrot_{effect}") == "on"
@@ -218,7 +227,7 @@ def leaderboard_top():
 
 @app.route("/leaderboard/check_name")
 def leaderboard_check_name():
-    return jsonify({"available": leaderboard.is_name_available(request.args.get("name", ""))})
+    return jsonify(leaderboard.name_info(request.args.get("name", "")))
 
 @app.route("/leaderboard/submit", methods=["POST"])
 def leaderboard_submit():

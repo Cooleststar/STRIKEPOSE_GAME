@@ -176,3 +176,7 @@ data/leaderboard.json
 data/leaderboard.json.tmp
 # Pose demo photos (photos of people)
 static/pose_demos/
+# Photo gallery: strips are photos of people, and the ImgBB API key
+photos/
+data/imgbb_key.txt
+data/imgbb_key.txt.tmp

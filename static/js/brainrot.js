@@ -50,17 +50,126 @@ const Brainrot = (() => {
         el.animate(keyframes, { fill: "both", ...options }).onfinish = () => el.remove();
     }
 
+    // ---------- Particles (emoji, flying 6/7s) ----------
+    // Drawn on one <canvas>: each emoji is rendered once into a cached sprite, then just stamped every frame.
+    // (Hundreds of separate animated DOM elements made the browser stop painting - and so froze the camera
+    // feed - for up to a second on every point.)
+    const MAX_PARTICLES = 600;
+    const SPRITE_PX = 128;  // sprites are drawn at this size and scaled
+    const particles = [];
+    const sprites = new Map();
+    let canvas = null, ctx = null, dpr = 1, rafId = 0;
+
+    function cubicBezier(x1, y1, x2, y2) {
+        const at = (a, b, t) => 3 * a * t * (1 - t) ** 2 + 3 * b * t * t * (1 - t) + t ** 3;
+        return x => {
+            let lo = 0, hi = 1, t = x;
+            for (let i = 0; i < 20; i++) { if (at(x1, x2, t) < x) lo = t; else hi = t; t = (lo + hi) / 2; }
+            return at(y1, y2, t);
+        };
+    }
+    const EASE_BURST = cubicBezier(0.15, 0.8, 0.3, 1);
+    const EASE_DIGIT = cubicBezier(0.2, 0.8, 0.4, 1);
+    const EASE_IN = cubicBezier(0.42, 0, 1, 1);
+
+    function sizeCanvas() {
+        dpr = Math.min(window.devicePixelRatio || 1, 2);
+        canvas.width = Math.round(innerWidth * dpr);
+        canvas.height = Math.round(innerHeight * dpr);
+    }
+
+    function getCanvas() {
+        if (!canvas) {
+            canvas = document.createElement("canvas");
+            canvas.className = "fx-canvas";
+            getLayer().appendChild(canvas);
+            ctx = canvas.getContext("2d");
+            sizeCanvas();
+            window.addEventListener("resize", sizeCanvas);
+        }
+        return canvas;
+    }
+
+    // kind "emoji": plain text; kind "digit": bold accent-coloured number with a black outline (like .fx-digit)
+    function sprite(text, kind) {
+        const key = kind + "|" + text;
+        if (sprites.has(key)) return sprites.get(key);
+        const px = SPRITE_PX * dpr, pad = px * 0.15;
+        const c = document.createElement("canvas"), g = c.getContext("2d");
+        const family = getComputedStyle(document.body).fontFamily;
+        const font = `${kind === "digit" ? "900 " : ""}${px}px ${family}, "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif`;
+        g.font = font;
+        c.width = Math.ceil(g.measureText(text).width + pad * 2);
+        c.height = Math.ceil(px * 1.2 + pad * 2);
+        g.font = font;  // resizing a canvas resets its state
+        g.textAlign = "center";
+        g.textBaseline = "middle";
+        if (kind === "digit") {
+            g.lineJoin = "round";
+            g.lineWidth = px * 0.06;
+            g.strokeStyle = "#000";
+            g.strokeText(text, c.width / 2, c.height / 2);
+            g.fillStyle = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#00d06c";
+        }
+        g.fillText(text, c.width / 2, c.height / 2);
+        const s = { img: c, scale: 1 / (SPRITE_PX * dpr) };  // multiply by the font size (CSS px) to get the draw scale
+        sprites.set(key, s);
+        return s;
+    }
+
+    // frames: [{x, y, s (scale), r (deg), o (opacity), offset}], x/y = centre in CSS px.
+    // Same timing rules as element.animate: the easing applies to the whole run, frames are linear in between,
+    // and during the delay the particle waits at its first frame.
+    function particle(text, kind, size, frames, duration, easing, delay = 0) {
+        if (particles.length >= MAX_PARTICLES) return;
+        frames.forEach((f, i) => { if (f.offset === undefined) f.offset = i === 0 ? 0 : i === frames.length - 1 ? 1 : null; });
+        particles.push({ sprite: sprite(text, kind), size, frames, duration, easing, start: performance.now() + delay });
+        getCanvas();
+        if (!rafId) rafId = requestAnimationFrame(drawParticles);
+    }
+
+    function frameAt(frames, p) {
+        let i = 1;
+        while (i < frames.length - 1 && p > frames[i].offset) i++;
+        const a = frames[i - 1], b = frames[i];
+        const k = b.offset > a.offset ? (p - a.offset) / (b.offset - a.offset) : 1;
+        const mix = key => a[key] + (b[key] - a[key]) * k;
+        return { x: mix("x"), y: mix("y"), s: mix("s"), r: mix("r"), o: mix("o") };
+    }
+
+    function drawParticles(now) {
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        for (let i = particles.length - 1; i >= 0; i--) {
+            const pt = particles[i];
+            const t = (now - pt.start) / pt.duration;
+            if (t >= 1) { particles.splice(i, 1); continue; }
+            const f = frameAt(pt.frames, pt.easing(Math.max(0, t)));
+            if (f.o <= 0) continue;
+            const scale = f.s * pt.size * pt.sprite.scale * dpr, rad = f.r * Math.PI / 180;
+            const cos = Math.cos(rad) * scale, sin = Math.sin(rad) * scale;
+            ctx.setTransform(cos, sin, -sin, cos, f.x * dpr, f.y * dpr);
+            ctx.globalAlpha = Math.min(1, f.o);
+            const img = pt.sprite.img;
+            ctx.drawImage(img, -img.width / 2, -img.height / 2);
+        }
+        ctx.globalAlpha = 1;
+        rafId = particles.length ? requestAnimationFrame(drawParticles) : 0;
+        if (!rafId) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, canvas.width, canvas.height); }
+    }
+
     function burstFrom(x, y, count, emoji, minSize, maxSize, spread) {
         for (let i = 0; i < count; i++) {
             const angle = rand(0, Math.PI * 2);
             const dist = rand(0.25, 1) * spread;
             const size = rand(minSize, maxSize);
             const spin = rand(-720, 720);
-            spawn(pick(emoji), "fx-emoji", [
-                { transform: `translate(${x}px, ${y}px) translate(-50%, -50%) scale(0.2) rotate(0deg)`, opacity: 1 },
-                { transform: `translate(${x + Math.cos(angle) * dist}px, ${y + Math.sin(angle) * dist}px) translate(-50%, -50%) scale(1.2) rotate(${spin}deg)`, opacity: 1, offset: 0.7 },
-                { transform: `translate(${x + Math.cos(angle) * dist * 1.15}px, ${y + Math.sin(angle) * dist * 1.15 + 120}px) translate(-50%, -50%) scale(0.9) rotate(${spin * 1.3}deg)`, opacity: 0 },
-            ], { duration: rand(1100, 1900), easing: "cubic-bezier(.15,.8,.3,1)" }, size);
+            const dx = Math.cos(angle) * dist, dy = Math.sin(angle) * dist;
+            particle(pick(emoji), "emoji", size, [
+                { x, y, s: 0.2, r: 0, o: 1 },
+                { x: x + dx, y: y + dy, s: 1.2, r: spin, o: 1, offset: 0.7 },
+                { x: x + dx * 1.15, y: y + dy * 1.15 + 120, s: 0.9, r: spin * 1.3, o: 0 },
+            ], rand(1100, 1900), EASE_BURST);
         }
     }
 
@@ -126,10 +235,10 @@ const Brainrot = (() => {
             // Skull rain
             for (let i = 0; i < 60; i++) {
                 const left = rand(0, innerWidth), size = rand(30, 90);
-                spawn(pick(MISS_EMOJI), "fx-emoji", [
-                    { transform: `translate(${left}px, -100px) rotate(0deg)`, opacity: 1 },
-                    { transform: `translate(${left + rand(-80, 80)}px, ${innerHeight + 100}px) rotate(${rand(-360, 360)}deg)`, opacity: 0.9 },
-                ], { duration: rand(1200, 2600), delay: rand(0, 700), easing: "ease-in" }, size);
+                particle(pick(MISS_EMOJI), "emoji", size, [
+                    { x: left, y: -100, s: 1, r: 0, o: 1 },
+                    { x: left + rand(-80, 80), y: innerHeight + 100, s: 1, r: rand(-360, 360), o: 0.9 },
+                ], rand(1200, 2600), EASE_IN, rand(0, 700));
             }
             // Grey flash on the camera feed
             const feed = document.getElementById("video-feed");
@@ -149,11 +258,11 @@ const Brainrot = (() => {
             const digit = nextDigit;
             nextDigit = nextDigit === "6" ? "7" : "6";
             const dx = rand(-260, 260), dy = rand(-320, -140), size = rand(60, 130);
-            spawn(digit, "fx-digit", [
-                { transform: `translate(${x}px, ${y}px) translate(-50%, -50%) scale(0.3) rotate(0deg)`, opacity: 1 },
-                { transform: `translate(${x + dx}px, ${y + dy}px) translate(-50%, -50%) scale(1.2) rotate(${rand(-60, 60)}deg)`, opacity: 1, offset: 0.6 },
-                { transform: `translate(${x + dx * 1.2}px, ${y + dy * 0.6 + 200}px) translate(-50%, -50%) scale(0.8) rotate(${rand(-120, 120)}deg)`, opacity: 0 },
-            ], { duration: rand(900, 1400), easing: "cubic-bezier(.2,.8,.4,1)" }, size);
+            particle(digit, "digit", size, [
+                { x, y, s: 0.3, r: 0, o: 1 },
+                { x: x + dx, y: y + dy, s: 1.2, r: rand(-60, 60), o: 1, offset: 0.6 },
+                { x: x + dx * 1.2, y: y + dy * 0.6 + 200, s: 0.8, r: rand(-120, 120), o: 0 },
+            ], rand(900, 1400), EASE_DIGIT);
         }
     }
 
@@ -282,7 +391,21 @@ const Brainrot = (() => {
         }
     }
 
+    // Render every sprite while the page is idle, so the first point doesn't pay for it
+    let warmed = false;
+    function warmUp() {
+        if (warmed) return;
+        warmed = true;
+        const idle = window.requestIdleCallback || (fn => setTimeout(fn, 500));
+        idle(() => {
+            getCanvas();
+            [...new Set([...HIT_EMOJI, ...MISS_EMOJI, "6", "7"])].forEach(t => sprite(t, "emoji"));
+            ["6", "7"].forEach(t => sprite(t, "digit"));
+        });
+    }
+
     function setEnabled(settings) {
+        warmUp();
         if (!settings) return;
         for (const key of Object.keys(enabled)) {
             if (typeof settings[key] === "boolean") enabled[key] = settings[key];

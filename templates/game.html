@@ -52,6 +52,11 @@
                autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"
                aria-label="Your name" aria-describedby="name-msg">
         <div id="name-msg" class="name-msg" aria-live="polite"></div>
+        <div id="name-taken" class="name-taken" hidden>
+            <button id="name-mine-btn" class="btn name-mine-btn" type="button">That's me &ndash; play again</button>
+            <div class="name-suggest-label">Or pick a free name:</div>
+            <div id="name-suggest" class="name-suggest"></div>
+        </div>
         <div class="card-actions">
             <button id="name-back-btn" class="btn btn-large">Back</button>
             <button id="begin-btn" class="btn btn-primary btn-large" disabled>Begin</button>
@@ -64,6 +69,13 @@
         <div id="res-score" class="res-score"></div>
         <div id="res-rank" class="res-rank"></div>
         <div id="res-best" class="res-best"></div>
+        <div id="res-photo" class="res-photo" hidden>
+            <img id="res-photo-strip" class="res-photo-strip" alt="Your photo strip" hidden>
+            <div class="res-photo-side">
+                <div id="res-photo-qr" class="res-photo-qr" hidden></div>
+                <div id="res-photo-msg" class="res-photo-msg" aria-live="polite"></div>
+            </div>
+        </div>
         <div id="lb-results"></div>
         <div class="card-actions">
             <button id="play-btn" class="btn btn-large">Play</button>
@@ -192,6 +204,49 @@
                 </label>
             </div>
 
+            <div class="section-label">Photo gallery</div>
+            <div class="toggle-row">
+                <div class="toggle-text">
+                    <strong>Online mode</strong>
+                    <span class="muted">Upload each game's photo strip to ImgBB and add a QR code to download it (needs an API key)</span>
+                </div>
+                <label class="switch">
+                    <input type="checkbox" name="online_mode" id="cb-online" {% if online_mode %}checked{% endif %}>
+                    <span class="switch-slider"></span>
+                </label>
+            </div>
+            <div class="toggle-row">
+                <div class="toggle-text">
+                    <strong>Photo on results screen</strong>
+                    <span class="muted">Show the photo strip and its QR code after each game (off = just the score and leaderboard; the strip is still saved to the gallery)</span>
+                </div>
+                <label class="switch">
+                    <input type="checkbox" name="show_result_photo" id="cb-result-photo" {% if show_result_photo %}checked{% endif %}>
+                    <span class="switch-slider"></span>
+                </label>
+            </div>
+            <div class="field">
+                <label class="field-label" for="imgbb-key">ImgBB API key <span id="imgbb-status" class="imgbb-status"></span></label>
+                <div class="key-row">
+                    <input class="input" type="password" id="imgbb-key" autocomplete="off" spellcheck="false"
+                           placeholder="Paste a key to set or replace it">
+                    <button id="imgbb-save" type="button" class="btn">Save key</button>
+                </div>
+                <span class="muted key-hint">Kept on this PC only. Save an empty box to remove it.</span>
+            </div>
+            {% for key, label in [("11", "11 logo"), ("army", "Army logo"), ("fusion", "Fusion logo")] %}
+            <div class="toggle-row">
+                <div class="toggle-text">
+                    <strong>{{ label }}</strong>
+                    <span class="muted">In the photo strip footer</span>
+                </div>
+                <label class="switch">
+                    <input type="checkbox" name="strip_logo_{{ key }}" id="cb-logo-{{ key }}" {% if strip_logos[key] %}checked{% endif %}>
+                    <span class="switch-slider"></span>
+                </label>
+            </div>
+            {% endfor %}
+
             <div class="section-label">Leaderboard</div>
             <div class="toggle-row">
                 <div class="toggle-text">
@@ -299,6 +354,8 @@
 
     <script src="/static/js/brainrot.js"></script>
     <script src="/static/js/pose-demo.js"></script>
+    <script src="/static/js/vendor/qrcode.js"></script>
+    <script src="/static/js/strip-layout.js"></script>
     <script src="/static/js/leaderboard.js"></script>
     <script src="/static/js/leaderboard-admin.js"></script>
     <script src="/static/js/game.js"></script>
